@@ -77,11 +77,12 @@ TEST_PHRASE = {"ru": "Привет! Это проверка голоса Babelo.
 
 DEFAULTS = {"target": "ru", "source": "auto", "whisper": "small", "phrase_sec": 5, "pause_ms": 400,
             "speed": 100, "volume": 100, "mute_original": True, "engine": "sapi", "voice": "", "threads": 4, "github_token": "",
-            "mode": "live", "pause_s": 2, "repeats": 1, "block_sec": 60, "subs": "translated",
+            "mode": "continuous", "pause_s": 2, "repeats": 1, "block_sec": 60, "subs": "translated",
             "esc_stops": True, "orig_vol": 15, "text_src": "auto", "ext_prompted": False,
             "br_home": "https://www.google.com", "br_auto": True, "br_remember": True,
             "br_mode": "full", "br_which": "auto", "br_search": "google", "br_ask_dir": True, "br_dl_dir": "",
-            "br_adblock": True, "br_adv": True, "voice_by": {}}
+            "br_adblock": True, "br_adv": True, "voice_by": {}, "geom": {}, "pause_speech": False, "speed_hint": True,
+            "autostart": True, "br_bar": True, "shortcuts_done": False}
 
 # ---------------------------------------------------------------- журнал и настройки
 LOG_LINES = []
@@ -108,6 +109,8 @@ def load_settings():
                 data = json.load(f)
             if isinstance(data, dict):
                 s.update(data)
+                if s.get("mode") not in ("continuous", "interrupted"):      # режима «Обычный» больше нет
+                    s["mode"] = "continuous"
                 return s
         except FileNotFoundError:
             continue
@@ -119,6 +122,7 @@ def load_settings():
     return s
 
 CFG = load_settings()
+APP_REF = None
 _SAVE_LOCK = threading.Lock()
 
 def save_settings():
@@ -1406,6 +1410,8 @@ class Engine:
         self.stop_evt = threading.Event()
         self.gate = False                  # True: свой голос играет, звук не слушаем
         self.phase = 0                     # 0 обычный, 1 подготовка блока, 2 показ блока с переводом
+        self.ad_until = 0.0                # реклама в плеере: пока она идёт (и чуть после), «паузу» и «перемотку» не считаем
+        self.slow_blocks = 0
         self.phrase_q = queue.Queue()
         self.speak_q = queue.Queue()
         self.hist = []
@@ -1447,11 +1453,24 @@ class Engine:
     def pause_watch(self):
         com_init()
         media = self.app.media
-        was = None
+        was, off_since = None, None
         while not self.stop_evt.is_set():
             st = media.info()
             if st is not None:
+                if st.get("ad"):                                       # реклама сама «заканчивается» — это не пауза пользователя
+                    self.ad_until = time.time() + 2.5
+                    was, off_since = None, None
+                    time.sleep(0.12)
+                    continue
                 playing = st["playing"]
+                if playing or time.time() < self.guard_until or time.time() < self.ad_until:
+                    off_since = None
+                elif off_since is None:
+                    off_since = time.time()
+                paused_long = off_since is not None and time.time() - off_since >= 0.7          # короткие провалы не в счёт
+                if was is True and not playing and not paused_long:
+                    time.sleep(0.12)
+                    continue
                 if was is True and not playing and time.time() >= self.guard_until and not self.hold.is_set():
                     self.hold.set()                                   # пользователь поставил видео на паузу
                     self.clear_queues()
@@ -1629,7 +1648,7 @@ class Engine:
                         else:
                             if not notified:
                                 notified = True
-                                self.app.ui(self.app.subs.flash, "Прерывистый режим: плеер с управлением не найден, работаю в обычном", 5000)
+                                self.app.ui(self.app.subs.flash, "Прерывистый режим: плеер с управлением не найден, фразы озвучиваются по ходу без пауз видео", 5000)
                             self.process_live(ph)
                     elif mode == "live":
                         self.process_live(ph)
@@ -1845,7 +1864,7 @@ class Engine:
                     log("непрерывный режим: %s" % e)
                     log(traceback.format_exc())
                     CFG["mode_fallback_from"] = CFG.get("mode_fallback_from") or CFG["mode"]     # выбранный режим сохраняется
-                    CFG["mode"] = "live"
+                    CFG["mode"] = "interrupted"
                     self.app.ui(self.app.sync_ui)
                     self.app.ui(self.app.subs.flash, "Непрерывный режим остановлен: %s" % str(e)[:80], 5000)
             else:
@@ -1876,8 +1895,10 @@ class Engine:
                 if gone > 0.7:
                     return "страница или видео обновлены"
             pos = media.position_ms()
-            if now < self.guard_until:
-                w.update(playing=st["playing"], pos=pos, t=now)
+            if st.get("ad"):
+                self.ad_until = now + 2.5
+            if now < self.guard_until or now < self.ad_until:
+                w.update(playing=st["playing"], pos=pos, t=None)
                 return None
             reason = None
             if w["t"] is not None:
@@ -1897,9 +1918,9 @@ class Engine:
         st = media.info()
         if st is None or not st["seek"]:
             app.ui(app.subs.flash, "Непрерывный режим: нужен плеер с перемоткой. Установите расширение Babelo в Chrome или Edge "
-                                   "(YouTube и другие сайты) либо откройте файл в проигрывателе Babelo. Включён обычный режим.", 8000)
+                                   "(YouTube и другие сайты) либо откройте файл в проигрывателе Babelo. Включён прерывистый режим.", 8000)
             CFG["mode_fallback_from"] = CFG.get("mode_fallback_from") or CFG["mode"]         # выбранный режим сохраняется
-            CFG["mode"] = "live"
+            CFG["mode"] = "interrupted"
             app.ui(app.sync_ui)
             return
 
@@ -1991,15 +2012,29 @@ class Engine:
             time.sleep(0.15)
         if not alive():
             return None
-        # --- 2. ждём только первых готовых фраз: остальные доперевёдутся, пока видео идёт с переводом
+        # --- 2. ждём, пока ВЕСЬ отрезок будет распознан, переведён и озвучен заранее — иначе фразы пропадают. Видео на паузе
         t0 = time.time()
-        while alive() and time.time() - t0 < 8 and not self.items:
+        limit = max(25.0, block / 1000.0 * 1.5 + 15)
+        held_wait = False
+        while alive() and time.time() - t0 < limit:
             with self.plock:
                 left = self.pending
             if left <= 0:
                 break
-            app.ui(app.banner.status, "Непрерывный перевод: перевожу первые фразы…")
+            if not held_wait:
+                held_wait = True
+                self.guard(3.0)
+                media.pause()
+            r = watch()
+            if r:
+                raise Restart(r)
+            app.ui(app.banner.status, "Непрерывный перевод: перевожу отрезок, осталось фраз: %d" % left)
             time.sleep(0.2)
+        if time.time() - t0 > 15:                                  # распознавание медленнее речи: подсказываем лёгкую модель
+            self.slow_blocks += 1
+            if self.slow_blocks == 2:
+                app.ui(app.subs.flash, "Распознавание не успевает за речью. Выберите в меню модель «small» или «base» "
+                                       "(поле «Распознавание речи») или уменьшите длину отрезка подгрузки.", 12000)
         app.master.set(False)
         self.phase = 2
         self.gate = True
@@ -2007,9 +2042,13 @@ class Engine:
         app.ui(app.subs.hide)
         if not self.seek_to(p0, 1500):
             raise RuntimeError("перемотка видео не сработала: вернуться к началу отрезка не удалось")
+        if held_wait:
+            self.guard(3.0)
+            media.play()
         app.ui(app.banner_idle)
         # --- 3. показ с переводом; фразы, которые ещё доделываются, берутся по мере готовности
         t_play, last, shown = 0.0, time.time(), None
+        line, held, held_t = SpeechLine(app, tts), False, 0.0
         while alive():
             now = time.time()
             st = media.info()
@@ -2027,18 +2066,30 @@ class Engine:
                     continue
                 self.spoken.add(id(it))
                 if pos <= it.end + 1500:                           # не опоздавшие фразы
-                    shown = it
-                    app.ui(app.subs.show_sub, it.sub, "tr")
-                    try:
-                        tts.say_now(it.speak, target, it.pct, it.mp3)
-                    except Exception as e:
-                        log("озвучка: %s" % e)
-            if shown is not None and pos > shown.end + 300 and not tts.busy():
+                    line.add(it)
+            line.pump(pos)
+            over = line.busy() and (bool(line.q) or (line.current is not None and pos > line.current.end + 200))
+            if over and CFG.get("pause_speech"):                   # приостанавливаем видео, пока фраза не договорит
+                if not held:
+                    held, held_t = True, now
+                    self.guard(2.0)
+                    media.pause()
+                elif now - held_t > 40:
+                    tts.stop_now()
+                    line.q.clear()
+            elif held and not over:
+                held = False
+                self.guard(2.0)
+                media.play()
+            if line.current is not None and not tts.busy() and not line.q and pos > line.current.end + 300:
                 app.ui(app.subs.hide)
-                shown = None
+                line.current = None
             time.sleep(0.03)
         self.stats["spoken"] += len(self.spoken)
-        tts.wait_done(self.halt, 15)                               # договорить последнюю фразу, пока видео идёт дальше
+        if held:
+            self.guard(2.0)
+            media.play()
+        line.drain(self.halt, 25)                                  # договорить всё, что накопилось, пока видео идёт дальше
         app.ui(app.subs.hide)
         app.muter.restore()
         for it in self.items:
@@ -2058,8 +2109,7 @@ TEXT_SRC = [("auto", "Авто: субтитры видео, а если их н
 BR_MODES = [("full", "Полный браузер: вкладки, адресная строка, закладки, загрузки (как Chrome)"),
             ("app", "Компактное окно: только страница")]
 BR_WHICH = [("auto", "Авто: Google Chrome, а если его нет — Microsoft Edge"), ("chrome", "Google Chrome"), ("edge", "Microsoft Edge")]
-MODES = [("live", "Обычный (по ходу)"),
-         ("continuous", "Непрерывный: сначала подгрузка, потом только перевод"),
+MODES = [("continuous", "Непрерывный: сначала подгрузка, потом только перевод"),
          ("interrupted", "Прерывистый: оригинал, потом тот же отрывок с переводом")]
 SUBS = [("off", "Не показывать субтитры"), ("translated", "Переведённые субтитры"),
         ("original", "Субтитры на языке оригинала"), ("both", "Перевод и оригинал вместе")]
@@ -2162,7 +2212,6 @@ def add_controls(parent, dark, app):
     refresh.append(add_slider(parent, dark, "Непрерывный: длина отрезка подгрузки вперёд, с (1–180)", 1, 180, "block_sec"))
     refresh.append(add_slider(parent, dark, "Слушать фразу не дольше, с", 2, 15, "phrase_sec"))
     refresh.append(add_slider(parent, dark, "Пауза конца фразы, мс", 200, 1000, "pause_ms"))
-    refresh.append(add_slider(parent, dark, "Громкость оригинала в обычном режиме (проигрыватель), %", 0, 100, "orig_vol"))
     refresh.append(add_slider(parent, dark, "Скорость озвучки, %", 70, 150, "speed"))
     refresh.append(add_slider(parent, dark, "Громкость перевода, %", 10, 100, "volume"))
     for r in refresh:
@@ -2481,8 +2530,10 @@ def restyle(w):
         restyle(c)
 
 class Menu:
-    """Короткое меню, выезжающее справа. Заголовок и нижние кнопки всегда видны, середина прокручивается."""
+    """Единое серое меню со всеми настройками: выезжает справа по второму нажатию F10. Заголовок и нижняя кнопка всегда видны,
+    середина прокручивается."""
     W = 560
+    GREY = "#f0f0f0"
 
     def __init__(self, app):
         self.app = app
@@ -2498,26 +2549,26 @@ class Menu:
     def show(self):
         if self.win is not None:
             return
+        G = self.GREY
         w = tk.Toplevel(self.app.root)
         w.overrideredirect(True)
         w.attributes("-topmost", True)
-        w.configure(bg=BG)
-        hdr = tk.Frame(w, bg=BG)
+        w.configure(bg=G, highlightbackground="#8a8a8a", highlightthickness=1)
+        hdr = tk.Frame(w, bg=G)
         hdr.pack(side="top", fill="x", padx=14, pady=(10, 2))
-        tk.Label(hdr, text="Babelo — перевод идёт", fg="white", bg=BG, font=("Segoe UI", 12, "bold")).pack(side="left")
-        tk.Button(hdr, text="✕", fg="white", bg=BG, bd=0, font=("Segoe UI", 14), activebackground="#333",
-                  activeforeground="white", command=self.hide).pack(side="right")
-        foot = tk.Frame(w, bg=BG)
+        tk.Label(hdr, text="Babelo — настройки", fg="#111", bg=G, font=("Segoe UI", 12, "bold")).pack(side="left")
+        tk.Button(hdr, text="✕", fg="#111", bg=G, bd=0, font=("Segoe UI", 14), activebackground="#d8d8d8",
+                  command=self.hide).pack(side="right")
+        foot = tk.Frame(w, bg=G)
         foot.pack(side="bottom", fill="x", padx=14, pady=(4, 10))
-        tk.Button(foot, text="Полное закрытие программы", command=self.app.full_close, bg="#333", fg="white",
-                  activebackground="#444", activeforeground="white", relief="flat", pady=5).pack(fill="x", pady=2)
-        outer, inner, canvas = make_scroll(w, bg=BG)
+        tk.Button(foot, text="Полное закрытие программы", command=self.app.full_close, pady=5).pack(fill="x", pady=2)
+        outer, inner, canvas = make_scroll(w, bg=G)
         outer.pack(side="top", fill="both", expand=True)
-        self.view = self.app.build_settings(inner, True)             # те же настройки, что в главном окне
+        self.view = self.app.build_settings(inner, False)            # те же настройки, что в главном окне
         w.update_idletasks()
         sw, sh = w.winfo_screenwidth(), w.winfo_screenheight()
-        h = min(inner.winfo_reqheight() + 120, sh - 60)
-        y = max(10, (sh - h) // 2)
+        h = sh - 60                                                  # во всю высоту экрана, над панелью задач
+        y = 8
         self.win = w
         self._anim(w, sw, sw - self.W, y, h, 0, None)
 
@@ -2634,6 +2685,10 @@ class LocalServer:
                     elif self.path == "/media/result":
                         BRIDGE.put_result(int(body.get("id", 0)), body.get("data"))
                         self._send(200, {})
+                    elif self.path == "/app/show":
+                        if APP_REF is not None:
+                            APP_REF.ui(APP_REF.show_main)
+                        self._send(200, {"ok": True})
                     elif self.path == "/reverse":
                         HUB.load_nllb(int(CFG["threads"]))
                         self._send(200, {"word": HUB.reverse_word(str(body.get("word", ""))[:80], body["src"], body["tgt"])})
@@ -2717,6 +2772,58 @@ class Mpv:
         finally:
             self.h = None
 
+class SpeechLine:
+    """Очередь озвучки: фраза договаривается до конца, следующая ждёт своей очереди (раньше её обрывала следующая).
+    Если голос не успевает, предлагается ускорить озвучку или приостанавливать видео."""
+    def __init__(self, app, tts):
+        self.app, self.tts = app, tts
+        self.q = []
+        self.current = None
+        self.last_hint = 0.0
+
+    def add(self, it):
+        self.q.append((it, time.time()))
+
+    def requeue(self, it):
+        self.q.insert(0, (it, time.time()))
+
+    def busy(self):
+        return bool(self.q) or self.tts.busy()
+
+    def hint(self):
+        if not CFG.get("speed_hint", True) or time.time() - self.last_hint < 60:
+            return
+        self.last_hint = time.time()
+        self.app.ui(self.app.show_speed_help, True)
+
+    def pump(self, pos_ms, rate=1.0):
+        """Вызывать часто: когда голос свободен, берёт следующую фразу."""
+        if self.tts.busy():
+            if self.q and time.time() - self.q[0][1] > 1.5:
+                self.hint()
+            return
+        while self.q:
+            it, t0 = self.q.pop(0)
+            if not CFG.get("pause_speech") and pos_ms is not None and pos_ms > it.end + 8000:
+                self.hint()                                            # слишком отстали: фразу пропускаем, а не говорим невпопад
+                continue
+            self.current = it
+            self.app.ui(self.app.subs.show_sub, it.sub, "tr")
+            try:
+                self.tts.say_now(it.speak, CFG["target"], int(min(220, max(it.pct, int(CFG["speed"])) * max(1.0, rate))), it.mp3)
+            except Exception as e:
+                log("озвучка: %s" % e)
+            if time.time() - t0 > 1.5:
+                self.hint()
+            return
+
+    def drain(self, stop_evt, timeout=25):
+        """Договорить всё, что накопилось."""
+        t0 = time.time()
+        while self.busy() and not stop_evt.is_set() and time.time() - t0 < timeout:
+            self.pump(None)
+            time.sleep(0.05)
+
 class MpvBackend:
     """Управление видео в проигрывателе Babelo (libmpv)."""
     def __init__(self, mpv):
@@ -2787,7 +2894,7 @@ class BridgeBackend:
 
 class ItemPlayer:
     """Общая часть проигрывателя файла и перевода по субтитрам видео: переведённые фразы готовятся ВПЕРЁД,
-    видео идёт без повторов. Режимы: обычный, непрерывный, прерывистый."""
+    видео идёт без повторов. Режимы: непрерывный, прерывистый."""
     def init_player(self, app, be):
         self.app = app
         self.be = be
@@ -2955,6 +3062,7 @@ class ItemPlayer:
         items, starts, ptr, last_ver = [], [], 0, -1
         last_pos, last_t, shown = None, time.time(), None
         elastic_t, last_status, vol_set, pause_item = 0.0, None, None, None
+        line = SpeechLine(app, tts)
         while not self.stop_evt.is_set():
             time.sleep(0.04)
             try:
@@ -2987,6 +3095,8 @@ class ItemPlayer:
                     expected = last_pos if (paused or self.buffering) else last_pos + (now - last_t) * be.rate()
                     if abs(pos - expected) > 1.5:
                         tts.stop_now()
+                        line.q.clear()
+                        line.current = None
                         app.ui(app.subs.hide)
                         shown = None
                         ptr = bisect.bisect_left(starts, int(pos * 1000) - 250)
@@ -3025,17 +3135,14 @@ class ItemPlayer:
                 if self.buffering:
                     continue
                 if paused and not self.elastic:                              # пользователь на паузе: перевод ждёт
-                    if shown is not None and pause_item is None:
-                        pause_item = shown                                    # эта фраза должна прозвучать целиком после «Пуск»
+                    if line.current is not None and pause_item is None:
+                        pause_item = line.current                             # эта фраза должна прозвучать целиком после «Пуск»
                     tts.stop_now()
                     continue
                 if pause_item is not None:
                     it, pause_item = pause_item, None
                     if pos * 1000 <= it.end + 1500:
-                        try:
-                            tts.say_now(it.speak, CFG["target"], int(min(220, it.pct * max(1.0, be.rate()))), it.mp3)
-                        except Exception as e:
-                            log("озвучка: %s" % e)
+                        line.requeue(it)
                 target = CFG["target"]
                 if mode == "interrupted":
                     if vol_set != 100:
@@ -3056,27 +3163,24 @@ class ItemPlayer:
                     it = items[ptr]
                     ptr += 1
                     if pos * 1000 <= it.end + 1500:
-                        shown = it
-                        app.ui(app.subs.show_sub, it.sub, "tr")
-                        try:
-                            tts.say_now(it.speak, target, int(min(220, it.pct * max(1.0, be.rate()))), it.mp3)   # видео ускорено — речь тоже
-                        except Exception as e:
-                            log("озвучка: %s" % e)
-                if shown is not None and pos * 1000 > shown.end + 200:
-                    if tts.busy():                                          # речь длиннее фразы: видео чуть ждёт
-                        if not self.elastic:
-                            self.elastic, elastic_t = True, now
-                            self.guard(2.0)
-                            be.set_pause(True)
-                        elif now - elastic_t > 6:
-                            tts.stop_now()
-                    else:
-                        if self.elastic:
-                            self.elastic = False
-                            self.guard(2.0)
-                            be.set_pause(False)
-                        app.ui(app.subs.hide)
-                        shown = None
+                        line.add(it)                                        # в очередь: фразу никто не перебьёт
+                line.pump(pos * 1000, be.rate())
+                over = line.busy() and (bool(line.q) or (line.current is not None and pos * 1000 > line.current.end + 200))
+                if over and CFG.get("pause_speech"):                        # галочка «приостанавливать видео»
+                    if not self.elastic:
+                        self.elastic, elastic_t = True, now
+                        self.guard(2.0)
+                        be.set_pause(True)
+                    elif now - elastic_t > 40:                              # зависший голос не держит видео вечно
+                        tts.stop_now()
+                        line.q.clear()
+                elif self.elastic and not over:
+                    self.elastic = False
+                    self.guard(2.0)
+                    be.set_pause(False)
+                if line.current is not None and not tts.busy() and not line.q and pos * 1000 > line.current.end + 200:
+                    app.ui(app.subs.hide)
+                    line.current = None
             except Exception as e:
                 log("воспроизведение: %s" % e)
                 time.sleep(0.3)
@@ -3163,7 +3267,8 @@ class FileSession(ItemPlayer):
         root = self.app.root
         w = tk.Toplevel(root)
         w.title("Babelo — проигрыватель")
-        w.geometry("1000x640")
+        restore_geom("player", w, "1000x640")
+        track_geom("player", w)
         w.configure(bg="black")
         self.win = w
         self.vid = tk.Frame(w, bg="black")
@@ -3970,6 +4075,76 @@ def prepare_browser_profile(profile):
     with open(path, "w", encoding="utf-8") as f:
         json.dump(prefs, f, ensure_ascii=False)
 
+_SENT_END = re.compile(r"[.!?…。！？][\"')»”]*$")
+_SOUND_TAG = re.compile(r"^\s*(\[.*\]|\(.*\)|♪.*)\s*$")
+
+def parse_timedtext(body):
+    """Ответ YouTube с субтитрами (json3, srv3 или старый xml) -> [{start, end, text}] в секундах."""
+    import html
+    out = []
+    t = body.lstrip()
+    if t.startswith("{"):
+        for ev in (json.loads(t).get("events") or []):
+            text = re.sub(r"\s*\n\s*", " ", "".join(sg.get("utf8", "") for sg in (ev.get("segs") or []))).strip()
+            if text:
+                start = (ev.get("tStartMs") or 0) / 1000.0
+                out.append({"start": start, "end": start + ((ev.get("dDurationMs") or 0) / 1000.0 or 2.0), "text": text})
+    else:
+        for m in re.finditer(r"<p\b([^>]*)>(.*?)</p>", t, re.S):                       # srv3
+            a = m.group(1)
+            ts, ds = re.search(r'\bt="(\d+)"', a), re.search(r'\bd="(\d+)"', a)
+            text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", m.group(2)))).strip()
+            if ts and text:
+                start = int(ts.group(1)) / 1000.0
+                out.append({"start": start, "end": start + (int(ds.group(1)) / 1000.0 if ds else 2.0), "text": text})
+        if not out:
+            for m in re.finditer(r"<text\b([^>]*)>(.*?)</text>", t, re.S):             # старый формат
+                a = m.group(1)
+                ss, dd = re.search(r'\bstart="([\d.]+)"', a), re.search(r'\bdur="([\d.]+)"', a)
+                text = re.sub(r"\s+", " ", html.unescape(m.group(2))).strip()
+                if ss and text:
+                    start = float(ss.group(1))
+                    out.append({"start": start, "end": start + (float(dd.group(1)) if dd else 2.0), "text": text})
+    out.sort(key=lambda c: c["start"])
+    for i in range(len(out) - 1):
+        if out[i]["end"] > out[i + 1]["start"] + 0.3:
+            out[i]["end"] = out[i + 1]["start"] + 0.3
+    return out
+
+def group_cues(cues, spaceless=False):
+    """Короткие реплики -> фразы (так перевод и озвучка звучат естественнее)."""
+    groups, cur = [], None
+    join = (lambda a, b: a + b) if spaceless else (lambda a, b: a + " " + b)
+    for c in cues:
+        if _SOUND_TAG.match(c["text"]):
+            if cur:
+                groups.append(cur)
+                cur = None
+            groups.append({"start": c["start"], "end": c["end"], "text": c["text"], "skip": True})
+            continue
+        if cur is None:
+            cur = {"start": c["start"], "end": c["end"], "text": c["text"]}
+            continue
+        gap, dur = c["start"] - cur["end"], c["end"] - cur["start"]
+        ended = bool(_SENT_END.search(cur["text"])) and cur["end"] - cur["start"] >= 2.5
+        if gap > 1.2 or dur > 11 or ended or len(cur["text"]) > 220:
+            groups.append(cur)
+            cur = {"start": c["start"], "end": c["end"], "text": c["text"]}
+        else:
+            cur["text"] = join(cur["text"], c["text"])
+            cur["end"] = c["end"]
+    if cur:
+        groups.append(cur)
+    return groups
+
+def video_key(url):
+    import urllib.parse
+    u = urllib.parse.urlparse(url or "")
+    key = "%s://%s%s" % (u.scheme, u.netloc, u.path)
+    if (u.hostname or "").endswith("youtube.com"):
+        key += "?v=" + ((urllib.parse.parse_qs(u.query).get("v") or [""])[0])
+    return key
+
 class PageConn(threading.Thread):
     """Одна страница встроенного браузера: подключаемся по протоколу отладки, вставляем наш код, отвечаем на его запросы."""
     def __init__(self, br, target):
@@ -3980,10 +4155,56 @@ class PageConn(threading.Thread):
         self.main_frame = None
         self.page_url = ""
         self.sl_hosts = set()
+        self.waiters = {}
+        self.caps = None                                   # субтитры видео, которые загрузил плеер страницы
+
+    def call(self, method, params=None, timeout=3.0):
+        """Команда странице с ответом (адрес, заголовок, видимость вкладки)."""
+        ev = threading.Event()
+        with self.lock:
+            self.n += 1
+            mid = self.n
+            self.waiters[mid] = [ev, None]
+            self.ws.send(json.dumps({"id": mid, "method": method, "params": params or {}}))
+        ev.wait(timeout)
+        with self.lock:
+            w = self.waiters.pop(mid, None)
+        return w[1] if w and w[0].is_set() else None
 
     def page_host(self):
         import urllib.parse
         return (urllib.parse.urlparse(self.page_url).hostname or "").lower()
+
+    def _grab(self, p):
+        rid, url = p["requestId"], p.get("request", {}).get("url", "")
+        try:
+            if int(p.get("responseStatusCode") or 0) == 200:
+                r = self.call("Fetch.getResponseBody", {"requestId": rid}, 8.0)
+                if r and not r.get("__error"):
+                    body = r.get("body", "")
+                    if r.get("base64Encoded"):
+                        import base64
+                        body = base64.b64decode(body).decode("utf-8", "replace")
+                    self.save_captions(url, body)
+        except Exception as e:
+            log("субтитры из сети: %s" % e)
+        finally:
+            r = self.call("Fetch.continueResponse", {"requestId": rid}, 3.0)
+            if r is None or r.get("__error"):
+                self.send("Fetch.continueRequest", {"requestId": rid})
+
+    def save_captions(self, url, body):
+        import urllib.parse
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        if "tlang" in q:
+            return                                                         # переведённые YouTube субтитры не нужны
+        lang = ((q.get("lang") or [""])[0] or "en").split("-")[0]
+        cues = parse_timedtext(body)
+        if not cues:
+            return
+        self.caps = {"lang": lang, "cues": group_cues(cues, lang in ("zh", "ja")), "vkey": video_key(self.page_url),
+                     "t": time.time(), "kind": (q.get("kind") or ["manual"])[0]}
+        log("субтитры YouTube получены из сети: %s, %d реплик" % (lang, len(cues)))
 
     def install_scriptlets(self, host, now=False):
         """Скриптлеты для сайта вставляются в документы этого сайта ДО скриптов страницы."""
@@ -4001,6 +4222,9 @@ class PageConn(threading.Thread):
     def on_paused(self, p):
         """Каждый запрос страницы: блокируется, подменяется заглушкой, очищается от лишних параметров или пропускается."""
         import urllib.parse
+        if "responseStatusCode" in p or "responseErrorReason" in p:        # ответ с субтитрами YouTube — забираем тело
+            threading.Thread(target=self._grab, args=(p,), daemon=True).start()
+            return
         rid, rtype = p["requestId"], p.get("resourceType", "Other")
         req = p.get("request", {})
         url = req.get("url", "")
@@ -4055,7 +4279,8 @@ class PageConn(threading.Thread):
             self.send("Runtime.enable")
             self.send("Page.enable")
             if CFG.get("br_adblock", True) and ADBLOCK.ready:
-                self.send("Fetch.enable", {"patterns": [{"urlPattern": "*", "requestStage": "Request"}]})
+                self.send("Fetch.enable", {"patterns": [{"urlPattern": "*", "requestStage": "Request"},
+                                                        {"urlPattern": "*timedtext*", "requestStage": "Response"}]})
             self.send("Runtime.addBinding", {"name": "babeloPost"})
             self.send("Page.addScriptToEvaluateOnNewDocument", {"source": script})
             self.send("Runtime.evaluate", {"expression": script})           # страница уже загружена — вставляем сразу
@@ -4069,12 +4294,21 @@ class PageConn(threading.Thread):
                 if not raw:
                     break
                 msg = json.loads(raw)
+                if "id" in msg and msg["id"] in self.waiters:
+                    w = self.waiters[msg["id"]]
+                    w[1] = msg.get("result") if "error" not in msg else {"__error": msg["error"]}
+                    w[0].set()
+                    continue
                 method = msg.get("method")
                 if method == "Fetch.requestPaused":
                     try:
                         self.on_paused(msg["params"])
                     except Exception as e:
                         log("перехват запроса: %s" % e)
+                    continue
+                if method == "Page.navigatedWithinDocument":                    # YouTube: следующее видео без перезагрузки
+                    if msg["params"].get("frameId") == self.main_frame or self.main_frame is None:
+                        self.page_url = msg["params"].get("url", self.page_url)
                     continue
                 if method == "Page.frameNavigated" and not msg["params"]["frame"].get("parentId"):
                     self.main_frame, self.page_url = msg["params"]["frame"]["id"], msg["params"]["frame"].get("url", "")
@@ -4105,6 +4339,7 @@ class BuiltinBrowser:
         self.exe = None
         self.profile = None
         self.closed = set()
+        self.last_rect = 0.0
         self.stop_evt = threading.Event()
         self._script = None
 
@@ -4117,7 +4352,7 @@ class BuiltinBrowser:
         url = normalize_url(text, search or CFG.get("br_search", "google")) or CFG["br_home"]
         if self.alive:
             if CFG.get("br_mode") == "app" and self._page() is not None:
-                self.navigate(url)
+                self.go(url)
             else:                                       # новая вкладка в уже открытом браузере
                 subprocess.Popen([self.exe, "--user-data-dir=" + self.profile, url])
             return
@@ -4138,10 +4373,24 @@ class BuiltinBrowser:
             prepare_browser_profile(self.profile)
         except Exception as e:
             log("профиль браузера: %s" % e)
+        try:                                                       # окно ниже панели Babelo и по размеру экрана
+            scale = max(1.0, self.app.root.winfo_fpixels("1i") / 96.0)
+            sw, sh = self.app.root.winfo_screenwidth() / scale, self.app.root.winfo_screenheight() / scale
+        except Exception:
+            sw, sh = 1366, 768
+        top = int(48 / scale) + 4 if CFG.get("br_bar", True) else 0
+        geometry = ["--window-position=0,%d" % top, "--window-size=%d,%d" % (min(sw, 1700), max(500, sh - top - 50))]
+        saved = (CFG.get("geom") or {}).get("browser")
+        if saved and geom_valid(saved):                              # как было закрыто в прошлый раз
+            geometry = ["--window-position=%d,%d" % (saved["x"] / scale, saved["y"] / scale),
+                        "--window-size=%d,%d" % (saved["w"] / scale, saved["h"] / scale)]
+            if saved.get("zoomed"):
+                geometry.append("--start-maximized")
         args = [exe, "--user-data-dir=" + self.profile, "--remote-debugging-port=%d" % self.port, "--remote-allow-origins=*",
                 "--autoplay-policy=no-user-gesture-required", "--no-first-run", "--no-default-browser-check",
-                "--disable-background-mode", "--window-size=1280,800", "--disable-session-crashed-bubble",
+                "--disable-background-mode", "--disable-session-crashed-bubble",
                 "--disable-features=IsolateOrigins,site-per-process", "--disable-site-isolation-trials"]
+        args += geometry
         args += ["--app=" + url] if CFG.get("br_mode") == "app" else [url]
         self.stop_evt.clear()
         self.pages = {}
@@ -4175,6 +4424,8 @@ class BuiltinBrowser:
                 misses += 1
                 if misses >= 6 and (self.proc is None or self.proc.poll() is not None):
                     break
+            if time.time() - self.last_rect > 2.0:
+                self.remember_window()
             time.sleep(0.8)
         self.alive = False
         log("встроенный браузер закрыт")
@@ -4183,18 +4434,76 @@ class BuiltinBrowser:
         pages = [p for p in self.pages.values() if p.ws is not None]
         return pages[-1] if pages else None
 
-    def navigate(self, url):
-        p = self._page()
-        if p is None:
-            raise RuntimeError("окно браузера ещё не готово, повторите через секунду")
-        p.send("Page.navigate", {"url": url})
+    def active(self):
+        """(страница, адрес, заголовок) видимой вкладки; если окон несколько — последней видимой."""
+        found = []
+        for p in list(self.pages.values()):
+            if p.ws is None:
+                continue
+            r = p.call("Runtime.evaluate", {"expression": "JSON.stringify([document.visibilityState,location.href,document.title])",
+                                            "returnByValue": True}, 1.5)
+            try:
+                vis, url, title = json.loads(r["result"]["value"])
+            except Exception:
+                continue
+            found.append((vis == "visible", p, url, title))
+        if not found:
+            return None
+        vis = [x for x in found if x[0]]
+        _, p, url, title = (vis or found)[-1]
+        return p, url, title
 
-    def eval(self, js):
-        p = self._page()
-        if p is not None:
-            p.send("Runtime.evaluate", {"expression": js})
+    def captured(self, vkey, lang=None):
+        """Субтитры, которые плеер страницы загрузил для этого видео (из сети, с настоящими ключами YouTube)."""
+        for p in list(self.pages.values()):
+            c = getattr(p, "caps", None)
+            if c and c["cues"] and (not vkey or c["vkey"] == vkey) and (not lang or c["lang"] == lang):
+                return c
+        return None
+
+    def go(self, url):
+        a = self.active()
+        if a is None:
+            raise RuntimeError("окно браузера ещё не готово, повторите через секунду")
+        a[0].send("Page.navigate", {"url": url})
+
+    def js(self, code):
+        a = self.active()
+        if a is not None:
+            a[0].send("Runtime.evaluate", {"expression": code})
+
+    navigate = go
+    eval = js
+
+    def new_tab(self, url):
+        if CFG.get("br_mode") == "app":
+            self.js("window.open(%s)" % json.dumps(url))
+        elif self.exe:
+            subprocess.Popen([self.exe, "--user-data-dir=" + self.profile, url])
+
+    def remember_window(self):
+        """Положение и размер окна браузера (измеряется средствами Windows) — чтобы в следующий раз оно открылось так же."""
+        self.last_rect = time.time()
+        try:
+            if self.proc is None or self.proc.poll() is not None:
+                return
+            r = browser_window_rect(self.proc.pid)
+            if r is None:
+                return
+            x, y, w, h, zoomed = r
+            geom = CFG.setdefault("geom", {})
+            g = dict(geom.get("browser") or {})
+            g["zoomed"] = zoomed
+            if not zoomed:
+                g.update({"x": x, "y": y, "w": w, "h": h})
+            if geom_valid(g):
+                geom["browser"] = g
+                save_settings()
+        except Exception as e:
+            log("окно браузера: %s" % e)
 
     def close(self):
+        self.remember_window()
         self.stop_evt.set()
         self.alive = False
         try:
@@ -4204,6 +4513,315 @@ class BuiltinBrowser:
         except Exception:
             pass
 
+# ---------------------------------------------------------------- положение и размер окон запоминаются
+def _vscreen():
+    """Весь рабочий стол (все мониторы): левый верхний угол и размер."""
+    try:
+        u = ctypes.windll.user32
+        return u.GetSystemMetrics(76), u.GetSystemMetrics(77), u.GetSystemMetrics(78), u.GetSystemMetrics(79)
+    except Exception:
+        return 0, 0, 1920, 1080
+
+def geom_valid(g, vs=None):
+    """Окно должно хотя бы частично попадать на экран (монитор могли отключить)."""
+    try:
+        vx, vy, vw, vh = vs or _vscreen()
+        w, h, x, y = int(g["w"]), int(g["h"]), int(g["x"]), int(g["y"])
+        return w >= 200 and h >= 100 and x + w > vx + 80 and x < vx + vw - 80 and vy - 20 <= y < vy + vh - 60
+    except Exception:
+        return False
+
+def remember_geom(key, win):
+    try:
+        st = win.state()
+        if st in ("withdrawn", "iconic"):
+            return
+        geom = CFG.setdefault("geom", {})
+        old = dict(geom.get(key) or {})
+        if st == "zoomed":                                           # развёрнутое окно: запоминаем флаг, обычные размеры оставляем
+            old["zoomed"] = True
+            if not geom_valid(old):
+                return
+            geom[key] = old
+        else:
+            m = re.match(r"^(\d+)x(\d+)\+(-?\d+)\+(-?\d+)$", win.geometry())
+            if not m:
+                return
+            g = {"w": int(m.group(1)), "h": int(m.group(2)), "x": int(m.group(3)), "y": int(m.group(4)), "zoomed": False}
+            if not geom_valid(g):
+                return
+            geom[key] = g
+        save_settings()
+    except Exception as e:
+        log("положение окна %s: %s" % (key, e))
+
+def restore_geom(key, win, default=None):
+    """Окно появляется там и такого размера, как было закрыто. True — восстановлено."""
+    g = (CFG.get("geom") or {}).get(key)
+    if g and geom_valid(g):
+        win.geometry("%dx%d+%d+%d" % (g["w"], g["h"], g["x"], g["y"]))
+        if g.get("zoomed"):
+            win.after(60, lambda: win.state("zoomed"))
+        return True
+    if default:
+        win.geometry(default)
+    return False
+
+def track_geom(key, win):
+    """Запоминает положение окна через 0,8 с после того, как его перестали двигать или растягивать."""
+    st = {"job": None}
+
+    def on_cfg(e):
+        if e.widget is not win:
+            return
+        if st["job"]:
+            try:
+                win.after_cancel(st["job"])
+            except Exception:
+                pass
+        st["job"] = win.after(800, lambda: remember_geom(key, win))
+    win.bind("<Configure>", on_cfg, add="+")
+
+def browser_window_rect(pid):
+    """(x, y, ширина, высота, развёрнуто) главного окна Chrome/Edge этого процесса — средствами Windows."""
+    user32 = ctypes.windll.user32
+    found = []
+    Enum = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def cb(hwnd, lparam):
+        p = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(p))
+        if p.value == pid and user32.IsWindowVisible(hwnd):
+            buf = ctypes.create_unicode_buffer(64)
+            user32.GetClassNameW(hwnd, buf, 64)
+            if buf.value.startswith("Chrome_WidgetWin"):
+                r = wintypes.RECT()
+                user32.GetWindowRect(hwnd, ctypes.byref(r))
+                found.append((r.left, r.top, r.right - r.left, r.bottom - r.top, bool(user32.IsZoomed(hwnd)), bool(user32.IsIconic(hwnd))))
+        return True
+    user32.EnumWindows(Enum(cb), 0)
+    big = [f for f in found if f[2] > 300 and f[3] > 200 and not f[5]]
+    return max(big, key=lambda f: f[2] * f[3])[:5] if big else None
+
+# ---------------------------------------------------------------- значок, автозапуск, ярлыки, трей
+def icon_image(size=64):
+    """Значок Babelo: синий скруглённый квадрат с буквой B (рисуется программой, отдельных файлов не нужно)."""
+    from PIL import Image, ImageDraw, ImageFont
+    S = size * 4
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([S * 0.04, S * 0.04, S * 0.96, S * 0.96], radius=S * 0.22, fill=(28, 112, 240, 255))
+    d.ellipse([S * 0.58, S * 0.10, S * 0.92, S * 0.44], fill=(255, 196, 40, 255))
+    font = None
+    for name in ("arialbd.ttf", "segoeuib.ttf", "DejaVuSans-Bold.ttf"):
+        try:
+            font = ImageFont.truetype(name, int(S * 0.62))
+            break
+        except Exception:
+            pass
+    if font is None:
+        font = ImageFont.load_default()
+    box = d.textbbox((0, 0), "B", font=font)
+    d.text(((S - (box[2] - box[0])) / 2 - box[0] - S * 0.04, (S - (box[3] - box[1])) / 2 - box[1] + S * 0.04), "B", font=font,
+           fill=(255, 255, 255, 255))
+    return im.resize((size, size), Image.LANCZOS)
+
+def autostart_command():
+    if getattr(sys, "frozen", False):
+        return '"%s" --autostart' % sys.executable
+    return '"%s" "%s" --autostart' % (sys.executable.replace("python.exe", "pythonw.exe"), os.path.abspath(__file__))
+
+def set_autostart(on):
+    """Запуск вместе с Windows (раздел «Автозагрузка» текущего пользователя, права администратора не нужны)."""
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_SET_VALUE) as k:
+        if on:
+            winreg.SetValueEx(k, "Babelo", 0, winreg.REG_SZ, autostart_command())
+        else:
+            try:
+                winreg.DeleteValue(k, "Babelo")
+            except FileNotFoundError:
+                pass
+
+def create_shortcuts():
+    """Ярлыки Babelo: рабочий стол, меню «Пуск» и (если есть) папка «Быстрый запуск»."""
+    if getattr(sys, "frozen", False):
+        exe, wd = sys.executable, os.path.dirname(sys.executable)
+    else:
+        return False
+    q = lambda x: x.replace("'", "''")
+    ps = ("$sh = New-Object -ComObject WScript.Shell; $exe = '%s'; $wd = '%s'; "
+          "$dirs = @([Environment]::GetFolderPath('Desktop'), (Join-Path $env:APPDATA 'Microsoft\\Windows\\Start Menu\\Programs'), "
+          "(Join-Path $env:APPDATA 'Microsoft\\Internet Explorer\\Quick Launch')); "
+          "foreach ($d in $dirs) { if (Test-Path $d) { $l = $sh.CreateShortcut((Join-Path $d 'Babelo.lnk')); $l.TargetPath = $exe; "
+          "$l.WorkingDirectory = $wd; $l.IconLocation = $exe + ',0'; $l.Description = 'Babelo'; $l.Save() } }" % (q(exe), q(wd)))
+    subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps], creationflags=0x08000000, timeout=40)
+    return True
+
+def start_tray(app):
+    """Значок у часов (область уведомлений): левая кнопка — окно, правая — меню."""
+    try:
+        import pystray
+        menu = pystray.Menu(
+            pystray.MenuItem("Открыть Babelo", lambda: app.ui(app.show_main), default=True),
+            pystray.MenuItem("Меню настроек (F10)", lambda: app.ui(app.menu.toggle)),
+            pystray.MenuItem("Включить / выключить перевод", lambda: app.ui(app.toggle_translation)),
+            pystray.MenuItem("Открыть встроенный браузер", lambda: app.ui(app.browser_open, "")),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem("Запускать вместе с Windows", lambda: app.ui(app.toggle_autostart),
+                             checked=lambda item: bool(CFG.get("autostart"))),
+            pystray.MenuItem("Создать ярлыки (рабочий стол, «Пуск»)", lambda: app.ui(app.make_shortcuts)),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem("Перезапустить программу", lambda: app.ui(app.restart_program)),
+            pystray.MenuItem("Закрыть программу", lambda: app.ui(app.full_close)))
+        icon = pystray.Icon("Babelo", icon_image(64), "Babelo — перевод видео и аудио", menu)
+        icon.run_detached()
+        return icon
+    except Exception as e:
+        log("значок в трее недоступен: %s" % e)
+        return None
+
+# ---------------------------------------------------------------- закладки и панель встроенного браузера
+class Bookmarks:
+    """Закладки встроенного браузера Babelo (файл bookmarks.json рядом с настройками)."""
+    def __init__(self):
+        self.path = os.path.join(DATA, "bookmarks.json")
+        self.items = []
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                self.items = [x for x in json.load(f) if isinstance(x, dict) and x.get("url")]
+        except Exception:
+            pass
+
+    def save(self):
+        try:
+            os.makedirs(DATA, exist_ok=True)
+            with open(self.path + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(self.items, f, ensure_ascii=False, indent=1)
+            os.replace(self.path + ".tmp", self.path)
+        except Exception as e:
+            log("закладки не сохранены: %s" % e)
+
+    def has(self, url):
+        return any(x["url"] == url for x in self.items)
+
+    def toggle(self, url, title):
+        if self.has(url):
+            self.items = [x for x in self.items if x["url"] != url]
+        else:
+            self.items.append({"title": (title or url)[:80], "url": url})
+        self.save()
+        return self.has(url)
+
+BOOKMARKS = Bookmarks()
+
+class BrowserBar:
+    """Панель Babelo над окном браузера: назад, вперёд, обновить, домой, адресная строка, закладки, новая вкладка."""
+    def __init__(self, app):
+        self.app = app
+        self.win = None
+        self.dismissed = False
+        self.url = ""
+        self.stop_evt = threading.Event()
+
+    def show(self):
+        if self.win is not None:
+            if self.win.state() == "withdrawn" and not self.dismissed:
+                self.win.deiconify()
+            return
+        root, br = self.app.root, self.app.browser
+        w = tk.Toplevel(root)
+        self.win = w
+        w.title("Babelo — браузер")
+        w.attributes("-topmost", True)
+        restore_geom("bar", w, "%dx44+0+0" % min(1700, root.winfo_screenwidth()))
+        track_geom("bar", w)
+        f = ttk.Frame(w)
+        f.pack(fill="both", expand=True, padx=6, pady=5)
+
+        def btn(text, cmd, width=3):
+            b = ttk.Button(f, text=text, width=width, command=cmd)
+            b.pack(side="left", padx=1)
+            return b
+        guard = lambda fn: (lambda: self._safe(fn))
+        btn("◀", guard(lambda: br.js("history.back()")))
+        btn("▶", guard(lambda: br.js("history.forward()")))
+        btn("⟳", guard(lambda: br.js("location.reload()")))
+        btn("⌂", guard(lambda: br.go(normalize_url(CFG.get("br_home", "https://www.google.com")))))
+        self.entry = ttk.Entry(f)
+        self.entry.pack(side="left", fill="x", expand=True, padx=4)
+        enable_clipboard(self.entry, root)
+        go_addr = lambda: self._safe(lambda: br.go(normalize_url(self.entry.get(), CFG.get("br_search", "google"))))
+        self.entry.bind("<Return>", lambda e: go_addr())
+        btn("Enter ↵", go_addr, 8)                                   # кнопка справа от адресной строки
+        self.star = btn("☆", self.toggle_star)
+        menu = tk.Menu(w, tearoff=0, postcommand=lambda: self._fill_menu(menu))
+        mb = ttk.Menubutton(f, text="Закладки ▾", menu=menu)
+        mb.pack(side="left", padx=1)
+        btn("＋", guard(lambda: br.new_tab(CFG.get("br_home", "https://www.google.com"))))
+        w.protocol("WM_DELETE_WINDOW", self.dismiss)
+        threading.Thread(target=self._poll, daemon=True).start()
+
+    def _safe(self, fn):
+        try:
+            fn()
+        except Exception as e:
+            self.app.set_status("Браузер: %s" % e)
+
+    def dismiss(self):
+        self.dismissed = True
+        if self.win is not None:
+            self.win.withdraw()
+
+    def hide(self):
+        if self.win is not None:
+            self.win.withdraw()
+
+    def toggle_star(self):
+        if self.url:
+            BOOKMARKS.toggle(self.url, self.win.title().replace("Babelo — ", ""))
+            self._mark()
+
+    def _mark(self):
+        try:
+            self.star.config(text="★" if BOOKMARKS.has(self.url) else "☆")
+        except Exception:
+            pass
+
+    def _fill_menu(self, menu):
+        menu.delete(0, "end")
+        here = self.url
+        menu.add_command(label=("Убрать эту страницу из закладок" if BOOKMARKS.has(here) else "Добавить эту страницу в закладки"),
+                         command=self.toggle_star)
+        menu.add_separator()
+        if not BOOKMARKS.items:
+            menu.add_command(label="(закладок пока нет)", state="disabled")
+        for it in list(BOOKMARKS.items)[:40]:
+            menu.add_command(label=it["title"][:60], command=lambda u=it["url"]: self._safe(lambda: self.app.browser.go(u)))
+
+    def update(self, url, title):
+        self.url = url
+        try:
+            self.win.title("Babelo — %s" % (title or url)[:60])
+            if self.win.focus_get() is not self.entry and self.entry.get() != url:
+                self.entry.delete(0, "end")
+                self.entry.insert(0, url)
+            self._mark()
+        except Exception:
+            pass
+
+    def _poll(self):
+        while not self.stop_evt.is_set():
+            time.sleep(0.8)
+            try:
+                if not self.app.browser.alive:
+                    continue
+                a = self.app.browser.active()
+                if a is not None:
+                    self.app.ui(self.update, a[1], a[2])
+            except Exception as e:
+                log("панель браузера: %s" % e)
+
 # ---------------------------------------------------------------- программа
 class App:
     def __init__(self):
@@ -4211,10 +4829,16 @@ class App:
             ctypes.windll.shcore.SetProcessDpiAwareness(1)
         except Exception:
             pass
+        global APP_REF
+        APP_REF = self
+        self.autostart_launch = "--autostart" in sys.argv                    # запуск вместе с Windows: сразу в трей
         self.root = tk.Tk()
         self.root.title("Babelo for Windows — сборка %d" % APP_BUILD)
+        if self.autostart_launch:
+            self.root.withdraw()
         sh = self.root.winfo_screenheight()
-        self.root.geometry("780x%d" % min(980, sh - 90))
+        restore_geom("main", self.root, "780x%d" % min(980, sh - 90))        # там же и того же размера, как было закрыто
+        track_geom("main", self.root)
         self.events = queue.Queue()
         self.engine = None
         self.last_f10 = 0.0
@@ -4235,6 +4859,7 @@ class App:
         self.voice_cancel = threading.Event()
         self._switch_seen = None
         self._auto_key = None
+        self._speed_win = None
         self.browser = BuiltinBrowser(self)
         try:
             st = ttk.Style(self.root)
@@ -4261,6 +4886,24 @@ class App:
         self.root.after(4000, lambda: self.check_updates(True))      # тихая проверка обновлений при запуске
         self.root.after(9000, self._maybe_prompt_ext)
         self.root.after(1500, self._bridge_watch)
+        self.bar = BrowserBar(self)
+        self.root.after(700, self._bar_watch)
+        try:                                                                  # значок окна и автозапуск
+            import io, base64
+            png = io.BytesIO()
+            icon_image(64).save(png, "PNG")
+            self.root.iconphoto(True, tk.PhotoImage(data=base64.b64encode(png.getvalue())))
+        except Exception as e:
+            log("значок окна: %s" % e)
+        self.tray = start_tray(self)
+        try:
+            set_autostart(bool(CFG.get("autostart", True)))
+        except Exception as e:
+            log("автозапуск: %s" % e)
+        if not CFG.get("shortcuts_done") and getattr(sys, "frozen", False):
+            self.root.after(5000, self.make_shortcuts)
+        if self.autostart_launch:
+            self.hidden_note = True
         if CFG.get("br_adblock", True):
             threading.Thread(target=ADBLOCK.load, daemon=True).start()
         self.root.protocol("WM_DELETE_WINDOW", self.hide_main)
@@ -4332,10 +4975,114 @@ class App:
         else:
             self.menu.toggle()
 
+    def remember_all_geometry(self):
+        """Перед закрытием, перезапуском и обновлением: положение всех окон программы."""
+        try:
+            remember_geom("main", self.root)
+            if self.filesess is not None and hasattr(self.filesess, "win"):
+                remember_geom("player", self.filesess.win)
+            if getattr(self, "bar", None) is not None and self.bar.win is not None:
+                remember_geom("bar", self.bar.win)
+            self.browser.remember_window()
+        except Exception as e:
+            log("положение окон: %s" % e)
+
+    def show_speed_help(self, auto=False):
+        """Окно «Не успевает озвучивать»: ускорить озвучку ползунком или приостанавливать видео."""
+        if self._speed_win is not None:
+            try:
+                self._speed_win.lift()
+                self._speed_win.focus_force()
+                return
+            except Exception:
+                self._speed_win = None
+        w = tk.Toplevel(self.root)
+        self._speed_win = w
+        w.title("Не успевает озвучивать")
+        w.attributes("-topmost", True)
+        w.resizable(False, False)
+        head = "Голос не успевает договаривать фразы." if auto else "Если голос не успевает договаривать фразы:"
+        ttk.Label(w, text=head + "\nФразы не обрываются: следующая ждёт, пока предыдущая договорит. Чтобы не отставать, выберите:\n"
+                          "•  ускорьте озвучку ползунком ниже, или\n•  поставьте галочку «Приостанавливать видео»: видео будет ждать голос.",
+                  wraplength=440, justify="left").pack(padx=14, pady=(12, 4))
+        add_slider(w, False, "Скорость озвучки, %", 60, 220, "speed")
+        v1 = tk.BooleanVar(value=bool(CFG.get("pause_speech")))
+        v2 = tk.BooleanVar(value=bool(CFG.get("speed_hint", True)))
+
+        def apply():
+            CFG["pause_speech"] = bool(v1.get())
+            CFG["speed_hint"] = bool(v2.get())
+            save_settings()
+            self.sync_ui()
+
+        def close():
+            self._speed_win = None
+            try:
+                w.destroy()
+            except Exception:
+                pass
+        ttk.Checkbutton(w, text="Приостанавливать видео, пока фраза не договорит", variable=v1, command=apply).pack(anchor="w", padx=14, pady=(8, 0))
+        ttk.Checkbutton(w, text="Показывать это окно, когда голос не успевает", variable=v2, command=apply).pack(anchor="w", padx=14)
+        ttk.Button(w, text="Готово", command=close).pack(pady=10)
+        w.protocol("WM_DELETE_WINDOW", close)
+        try:
+            w.update_idletasks()
+            w.geometry("+%d+%d" % (w.winfo_screenwidth() - w.winfo_width() - 40, w.winfo_screenheight() - w.winfo_height() - 100))
+        except Exception:
+            pass
+
+    def toggle_translation(self):
+        if self.engine is not None or self.filesess is not None or self.starting:
+            self.stop()
+        else:
+            self.start()
+
+    def toggle_autostart(self):
+        CFG["autostart"] = not CFG.get("autostart", True)
+        save_settings()
+        try:
+            set_autostart(bool(CFG["autostart"]))
+            self.set_status("Автозапуск с Windows %s." % ("включён" if CFG["autostart"] else "выключен"))
+        except Exception as e:
+            self.set_status("Автозапуск: %s" % e)
+        self.sync_ui()
+
+    def make_shortcuts(self):
+        def run():
+            try:
+                ok = create_shortcuts()
+                CFG["shortcuts_done"] = True
+                save_settings()
+                self.ui(self.set_status, "Ярлыки Babelo созданы: рабочий стол и меню «Пуск». Чтобы закрепить на панели задач: "
+                                         "правая кнопка на значке Babelo внизу экрана → «Закрепить на панели задач»." if ok else
+                                         "Ярлыки создаются только в собранной программе (Babelo.exe).")
+            except Exception as e:
+                self.ui(self.set_status, "Ярлыки не созданы: %s" % e)
+                log(traceback.format_exc())
+        threading.Thread(target=run, daemon=True).start()
+
+    def _bar_watch(self):
+        try:
+            want = bool(CFG.get("br_bar", True)) and self.browser.alive
+            if want and not self.bar.dismissed:
+                self.bar.show()
+            elif not want:
+                self.bar.hide()
+                if not self.browser.alive:
+                    self.bar.dismissed = False
+        except Exception as e:
+            log("панель браузера: %s" % e)
+        self.root.after(700, self._bar_watch)
+
     def restart_program(self):
         """Принудительно закрывает программу целиком (перевод, голос, звук, фоновые процессы) и запускает её заново."""
         log("двойное F10: полный перезапуск программы")
+        self.remember_all_geometry()
         save_settings()
+        try:
+            self.tray.stop()
+        except Exception:
+            pass
         try:
             self.stop()
             self.muter.restore()
@@ -4432,7 +5179,20 @@ class App:
         self.start_engine()
 
     def _find_captions(self, want):
-        res = BRIDGE.request("captions", {"lang": None if CFG["source"] == "auto" else CFG["source"]}, 15.0)
+        lang = None if CFG["source"] == "auto" else CFG["source"]
+        vkey = BRIDGE.pinned_vkey
+        got = self.browser.captured(vkey, lang) if self.browser.alive else None
+        res = None
+        if got is None:
+            res = BRIDGE.request("captions", {"lang": lang}, 15.0)
+            if not (isinstance(res, dict) and res.get("cues")) and self.browser.alive:
+                for _ in range(20):                                # плеер сам загрузил субтитры — берём их из сети
+                    got = self.browser.captured(vkey, lang)
+                    if got:
+                        break
+                    time.sleep(0.25)
+        if got is not None and not (isinstance(res, dict) and res.get("cues")):
+            res = {"ok": True, "lang": got["lang"], "cues": got["cues"], "kind": got["kind"]}
         self.ui(self._captions_ready, want, res)
 
     def _captions_ready(self, want, res):
@@ -4491,7 +5251,7 @@ class App:
                             "Дальше расширение обновляется само вместе с программой.")
 
     def _maybe_prompt_ext(self):
-        if BRIDGE.fresh() or CFG.get("ext_prompted") or self.root.state() == "withdrawn":
+        if self.autostart_launch or BRIDGE.fresh() or CFG.get("ext_prompted") or self.root.state() == "withdrawn":
             return
         CFG["ext_prompted"] = True
         save_settings()
@@ -4540,19 +5300,26 @@ class App:
             self.muter.restore()
             self.master.set(False)
             self.subs.hide()
+            self.remember_all_geometry()
             self.browser.close()
             NEURAL.close()
             save_settings()
+            try:
+                self.tray.stop()
+            except Exception:
+                pass
             self.root.destroy()
         finally:
             os._exit(0)
 
     # --- главное окно
     def hide_main(self):
+        remember_geom("main", self.root)
         self.root.withdraw()
         if not self.hidden_note:
             self.hidden_note = True
-            messagebox.showinfo("Babelo", "Babelo продолжает работать в фоне.\nF10 — включить перевод.\n"
+            messagebox.showinfo("Babelo", "Babelo продолжает работать в фоне: значок возле часов (если не виден — стрелка ^ рядом с часами).\n"
+                                          "Левая кнопка по значку — открыть окно, правая — меню. F10 — включить перевод.\n"
                                           "Полностью закрыть: кнопка «Полное закрытие программы» (в окне или в меню).")
 
     def show_main(self):
@@ -4592,13 +5359,30 @@ class App:
         ttk.Button(fb2, text="Выключить перевод (Esc)", command=self.stop).pack(side="left", padx=2)
         ttk.Button(fb2, text="Перезапустить программу (двойное F10)", command=self.restart_program).pack(side="left", padx=2)
 
+        # --- запуск и ярлыки
+        ttk.Label(parent, text="Запуск и значок", font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=12, pady=(10, 0))
+        V.v_autostart = tk.BooleanVar(value=bool(CFG.get("autostart", True)))
+        V.v_bar = tk.BooleanVar(value=bool(CFG.get("br_bar", True)))
+
+        def os_opts():
+            if bool(V.v_autostart.get()) != bool(CFG.get("autostart", True)):
+                self.toggle_autostart()
+            CFG["br_bar"] = bool(V.v_bar.get())
+            save_settings()
+        ttk.Checkbutton(parent, text="Запускать вместе с Windows (сразу в значок возле часов)", variable=V.v_autostart,
+                        command=os_opts).pack(anchor="w", padx=12)
+        ttk.Button(parent, text="Создать ярлыки (рабочий стол, меню «Пуск»)", command=self.make_shortcuts).pack(anchor="w", padx=12, pady=2)
+
         # --- встроенный браузер: окно Chrome/Edge со своим профилем Babelo, под управлением программы
         ttk.Label(parent, text="Встроенный браузер Babelo", font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=12, pady=(10, 0))
         ttk.Label(parent, text="Адрес сайта, ссылка на видео или слова для поиска в Google:",
                   wraplength=480, justify="left").pack(anchor="w", padx=12)
-        V.br_entry = ttk.Entry(parent)
-        V.br_entry.pack(fill="x", padx=12, pady=2)
+        rowe = ttk.Frame(parent)
+        rowe.pack(fill="x", padx=12, pady=2)
+        V.br_entry = ttk.Entry(rowe)
+        V.br_entry.pack(side="left", fill="x", expand=True)
         V.br_entry.bind("<Return>", lambda e: self.browser_open(V.br_entry.get()))
+        ttk.Button(rowe, text="Enter ↵", width=8, command=lambda: self.browser_open(V.br_entry.get())).pack(side="left", padx=(4, 0))
         fb3 = ttk.Frame(parent)
         fb3.pack(fill="x", padx=10, pady=2)
         def br_paste():
@@ -4640,6 +5424,8 @@ class App:
             save_settings()
         ttk.Checkbutton(parent, text="Включать перевод видео сам, когда в браузере заиграло видео", variable=V.v_br_auto,
                         command=br_opts).pack(anchor="w", padx=12)
+        ttk.Checkbutton(parent, text="Панель Babelo над браузером: ◀ ▶ ⟳ адресная строка, ★ закладки, новая вкладка", variable=V.v_bar,
+                        command=os_opts).pack(anchor="w", padx=12)
         ttk.Checkbutton(parent, text="Запоминать входы в аккаунты, закладки и историю (свой профиль)", variable=V.v_br_rem,
                         command=br_opts).pack(anchor="w", padx=12)
         ttk.Checkbutton(parent, text="При скачивании спрашивать, куда сохранить файл", variable=V.v_br_ask,
@@ -4771,6 +5557,16 @@ class App:
 
         # те же настройки, что в коротком меню: режимы, субтитры, паузы, повторы, громкость
         V.refresh_controls = add_controls(parent, False, self)
+        V.v_pause_speech = tk.BooleanVar(value=bool(CFG.get("pause_speech", False)))
+        base_refresh = V.refresh_controls
+
+        def ps_opt():
+            CFG["pause_speech"] = bool(V.v_pause_speech.get())
+            save_settings()
+        ttk.Checkbutton(parent, text="Приостанавливать видео, пока фраза не договорит (голос не перебивается)",
+                        variable=V.v_pause_speech, command=ps_opt).pack(anchor="w", padx=12)
+        ttk.Button(parent, text="Не успевает озвучивать", command=self.show_speed_help).pack(anchor="w", padx=12, pady=2)
+        V.refresh_controls = lambda: (base_refresh(), V.v_pause_speech.set(bool(CFG.get("pause_speech", False))))
         V.v_esc = tk.BooleanVar(value=bool(CFG.get("esc_stops", True)))
 
         def chg2():
@@ -5005,6 +5801,7 @@ class App:
         self.set_status("Устанавливаю обновление… Babelo закроется, откроется чёрное окно установки (не закрывайте его) — потом программа запустится сама.")
         self.muter.restore()
         self.master.set(False)
+        self.remember_all_geometry()
         save_settings()
         try:
             NEURAL.close()
@@ -5063,8 +5860,14 @@ def main():
     k32 = ctypes.windll.kernel32
     mutex = k32.CreateMutexW(None, False, "Babelo_single_instance")
     if k32.GetLastError() == 183:
+        try:                                                       # окно уже работающей программы — на передний план
+            import requests
+            requests.post("http://127.0.0.1:%d/app/show" % LocalServer.PORT, json={}, timeout=3).raise_for_status()
+            return
+        except Exception:
+            pass
         r = tk.Tk(); r.withdraw()
-        messagebox.showinfo("Babelo", "Babelo уже запущен. Нажмите F10.")
+        messagebox.showinfo("Babelo", "Babelo уже запущен. Значок — возле часов, F10 — включить перевод.")
         return
     try:
         App().run()
