@@ -122,6 +122,7 @@ def load_settings():
     return s
 
 CFG = load_settings()
+_LAST_LOGGED = {k: v for k, v in CFG.items() if not isinstance(v, (dict, list))}
 APP_REF = None
 _SAVE_LOCK = threading.Lock()
 
@@ -133,6 +134,14 @@ def save_settings():
             if data.get("mode_fallback_from"):                          # временный откат режима не запоминаем
                 data["mode"] = data["mode_fallback_from"]
             data.pop("mode_fallback_from", None)
+            try:                                                        # в журнале видно, какая настройка и когда изменилась
+                global _LAST_LOGGED
+                for k, v in data.items():
+                    if not isinstance(v, (dict, list)) and _LAST_LOGGED.get(k) != v:
+                        log("настройка «%s»: %s → %s" % (k, _LAST_LOGGED.get(k), v))
+                _LAST_LOGGED = {k: v for k, v in data.items() if not isinstance(v, (dict, list))}
+            except Exception:
+                pass
             os.makedirs(DATA, exist_ok=True)
             tmp = SETTINGS_FILE + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
@@ -399,10 +408,17 @@ class ModelHub:
         return (os.path.exists(os.path.join(self.whisper_dir(size), "model.bin"))
                 and os.path.exists(os.path.join(NLLB_DIR, "model.bin")))
 
-    def download(self, size, progress, cancel):
-        fetch_repo("Systran/faster-whisper-%s" % size,
-                   ["config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*"],
-                   self.whisper_dir(size), "Распознавание речи (Whisper %s)" % size, progress, cancel)
+    def translator_ready(self):
+        return os.path.exists(os.path.join(NLLB_DIR, "model.bin"))
+
+    def whisper_ready(self, size):
+        return os.path.exists(os.path.join(self.whisper_dir(size), "model.bin"))
+
+    def download(self, size, progress, cancel, whisper=True):
+        if whisper:
+            fetch_repo("Systran/faster-whisper-%s" % size,
+                       ["config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*"],
+                       self.whisper_dir(size), "Распознавание речи (Whisper %s)" % size, progress, cancel)
         fetch_repo("skywood/nllb-200-distilled-600M-ct2-int8",
                    ["config.json", "model.bin", "sentencepiece.bpe.model", "shared_vocabulary.json"],
                    NLLB_DIR, "Модель перевода (NLLB)", progress, cancel)
@@ -1597,6 +1613,13 @@ class Engine:
             self.hist = (self.hist + [det])[-5:]
         if not text:
             return None
+        text = collapse_repeats(text)                                # слабые модели зацикливаются: «gracias gracias gracias…»
+        low, now = text.lower().strip(" .,!?¡¿"), time.time()
+        last = getattr(self, "last_said", ("", 0.0))
+        if low and low == last[0] and now - last[1] < 8:             # та же фраза подряд — второй раз не переводим
+            log("[%s] «%s» — повтор, пропущено" % (frm, text[:50]))
+            return None
+        self.last_said = (low, now)
         if frm == target:
             log("[%s] %s — язык уже целевой" % (frm, text[:60]))
             return None
@@ -2014,8 +2037,9 @@ class Engine:
             return None
         # --- 2. ждём, пока ВЕСЬ отрезок будет распознан, переведён и озвучен заранее — иначе фразы пропадают. Видео на паузе
         t0 = time.time()
-        limit = max(25.0, block / 1000.0 * 1.5 + 15)
+        limit = 1800.0                                             # без короткого лимита: модель любая, просто дольше
         held_wait = False
+        hinted = False
         while alive() and time.time() - t0 < limit:
             with self.plock:
                 left = self.pending
@@ -2029,12 +2053,10 @@ class Engine:
             if r:
                 raise Restart(r)
             app.ui(app.banner.status, "Непрерывный перевод: перевожу отрезок, осталось фраз: %d" % left)
+            if not hinted and time.time() - t0 > 20:               # распознавание медленнее речи: предлагаем другую модель (сами не меняем)
+                hinted = True
+                app.ui(app.show_model_help, True)
             time.sleep(0.2)
-        if time.time() - t0 > 15:                                  # распознавание медленнее речи: подсказываем лёгкую модель
-            self.slow_blocks += 1
-            if self.slow_blocks == 2:
-                app.ui(app.subs.flash, "Распознавание не успевает за речью. Выберите в меню модель «small» или «base» "
-                                       "(поле «Распознавание речи») или уменьшите длину отрезка подгрузки.", 12000)
         app.master.set(False)
         self.phase = 2
         self.gate = True
@@ -2772,6 +2794,26 @@ class Mpv:
         finally:
             self.h = None
 
+def collapse_repeats(text):
+    """«Gracias gracias gracias…» и «con esto con esto» -> одно повторение (слабые модели зацикливаются)."""
+    w = text.split()
+    norm = lambda x: x.lower().strip(".,;:!?¿¡")
+    changed = True
+    while changed:
+        changed = False
+        for n in range(1, 9):
+            i = 0
+            while i + 2 * n <= len(w):
+                reps = 1
+                while i + (reps + 1) * n <= len(w) and [norm(x) for x in w[i + reps * n:i + (reps + 1) * n]] == [norm(x) for x in w[i:i + n]]:
+                    reps += 1
+                if reps >= (3 if n == 1 else 2):
+                    del w[i + n:i + reps * n]
+                    changed = True
+                else:
+                    i += 1
+    return " ".join(w)
+
 class SpeechLine:
     """Очередь озвучки: фраза договаривается до конца, следующая ждёт своей очереди (раньше её обрывала следующая).
     Если голос не успевает, предлагается ускорить озвучку или приостанавливать видео."""
@@ -3060,6 +3102,7 @@ class ItemPlayer:
         tts = Tts()
         be, app = self.be, self.app
         items, starts, ptr, last_ver = [], [], 0, -1
+        done_start, seen = -1, set()                                      # что уже поставлено в очередь озвучки
         last_pos, last_t, shown = None, time.time(), None
         elastic_t, last_status, vol_set, pause_item = 0.0, None, None, None
         line = SpeechLine(app, tts)
@@ -3090,7 +3133,7 @@ class ItemPlayer:
                         items = sorted(self.items.values(), key=lambda x: x.start)
                     starts = [i.start for i in items]
                     last_ver = self.ver
-                    ptr = bisect.bisect_left(starts, int(pos * 1000) - 250)
+                    ptr = bisect.bisect_right(starts, done_start) if done_start >= 0 else bisect.bisect_left(starts, int(pos * 1000) - 250)
                 if last_pos is not None and now > self.guard_until:       # перемотка пользователя
                     expected = last_pos if (paused or self.buffering) else last_pos + (now - last_t) * be.rate()
                     if abs(pos - expected) > 1.5:
@@ -3099,6 +3142,8 @@ class ItemPlayer:
                         line.current = None
                         app.ui(app.subs.hide)
                         shown = None
+                        done_start = -1
+                        seen.clear()
                         ptr = bisect.bisect_left(starts, int(pos * 1000) - 250)
                         if not self.in_cov(pos) and now - self.last_restart > 2:
                             self.restart_pipeline(pos)
@@ -3151,6 +3196,7 @@ class ItemPlayer:
                     if ptr < len(items) and pos * 1000 >= items[ptr].end:
                         it = items[ptr]
                         ptr += 1
+                        done_start = max(done_start, it.start)
                         if pos * 1000 - it.end < 4000:                 # ни одну фразу не пропускаем
                             self.run_interrupted(it, tts)
                             last_pos = None
@@ -3162,6 +3208,10 @@ class ItemPlayer:
                 while ptr < len(items) and pos * 1000 >= items[ptr].start - 250:
                     it = items[ptr]
                     ptr += 1
+                    done_start = max(done_start, it.start)
+                    if it.start in seen:
+                        continue
+                    seen.add(it.start)
                     if pos * 1000 <= it.end + 1500:
                         line.add(it)                                        # в очередь: фразу никто не перебьёт
                 line.pump(pos * 1000, be.rate())
@@ -4833,6 +4883,11 @@ class App:
         APP_REF = self
         self.autostart_launch = "--autostart" in sys.argv                    # запуск вместе с Windows: сразу в трей
         self.root = tk.Tk()
+        for cls in ("TCombobox", "TSpinbox", "TScale", "Scale", "Spinbox"):   # колесо мыши при прокрутке меню меняло выпадающие списки
+            try:
+                self.root.unbind_class(cls, "<MouseWheel>")
+            except Exception:
+                pass
         self.root.title("Babelo for Windows — сборка %d" % APP_BUILD)
         if self.autostart_launch:
             self.root.withdraw()
@@ -4860,6 +4915,8 @@ class App:
         self._switch_seen = None
         self._auto_key = None
         self._speed_win = None
+        self._model_win = None
+        self._model_hint = 0.0
         self.browser = BuiltinBrowser(self)
         try:
             st = ttk.Style(self.root)
@@ -5031,6 +5088,66 @@ class App:
         except Exception:
             pass
 
+    def show_model_help(self, auto=False):
+        """Окно «Не успевает распознавать»: выбрать другую модель распознавания (само ничего не меняется)."""
+        now = time.time()
+        if auto and now - self._model_hint < 300:
+            return
+        self._model_hint = now
+        if self._model_win is not None:
+            try:
+                self._model_win.lift()
+                return
+            except Exception:
+                self._model_win = None
+        w = tk.Toplevel(self.root)
+        self._model_win = w
+        w.title("Не успевает распознавать")
+        w.attributes("-topmost", True)
+        w.resizable(False, False)
+        ttk.Label(w, text=("Выбранная модель распознавания не успевает за речью.\n" if auto else "Если распознавание не успевает за речью:\n") +
+                          "Перевод ничего не пропускает: видео ждёт, пока отрезок будет готов. Чтобы шло быстрее, выберите модель полегче\n"
+                          "(tiny — самая быстрая, small — хороший баланс, medium и large-v3 точнее, но медленнее). Настройки сами не меняются.",
+                  wraplength=460, justify="left").pack(padx=14, pady=(12, 6))
+        hints = {"tiny": "tiny — самая быстрая, неточная", "base": "base — быстрая", "small": "small — хороший баланс",
+                 "medium": "medium — точнее, медленнее", "large-v3": "large-v3 — самая точная, очень медленная на процессоре"}
+        cb = ttk.Combobox(w, state="readonly", values=[hints[x] for x in WHISPER_SIZES], width=52)
+        cb.set(hints.get(CFG["whisper"], CFG["whisper"]))
+        cb.pack(padx=14, pady=4)
+
+        def apply():
+            size = WHISPER_SIZES[[hints[x] for x in WHISPER_SIZES].index(cb.get())]
+            if size != CFG["whisper"]:
+                CFG["whisper"] = size
+                save_settings()
+                for v in list(self.views):
+                    try:
+                        v.v_whisper.set(size)
+                    except Exception:
+                        pass
+                self.refresh_models_state()
+                if not HUB.whisper_ready(size):
+                    self.download(whisper=True)
+                self.set_status("Модель распознавания: %s. Перезапустите перевод (двойное F10 или Esc и F10)." % size)
+            close()
+
+        def close():
+            self._model_win = None
+            try:
+                w.destroy()
+            except Exception:
+                pass
+        row = ttk.Frame(w)
+        row.pack(pady=10)
+        ttk.Button(row, text="Выбрать эту модель", command=apply).pack(side="left", padx=4)
+        ttk.Button(row, text="Оставить как есть", command=close).pack(side="left", padx=4)
+        w.protocol("WM_DELETE_WINDOW", close)
+        try:
+            w.update_idletasks()
+            w.geometry("+%d+%d" % (w.winfo_screenwidth() - w.winfo_width() - 40, w.winfo_screenheight() - w.winfo_height() - 100))
+        except Exception:
+            pass
+
     def toggle_translation(self):
         if self.engine is not None or self.filesess is not None or self.starting:
             self.stop()
@@ -5154,9 +5271,7 @@ class App:
             self.sync_ui()
         self.ensure_voice_async()
         BRIDGE.pin_best()                                         # переводим то видео, которое играет сейчас
-        if not HUB.ready(CFG["whisper"]):
-            self.show_main()
-            self.set_status("Сначала скачайте модели (кнопка «Скачать модели»), потом нажмите F10.")
+        if not self.models_ok(CFG.get("text_src", "auto") != "sound" and BRIDGE.fresh()):
             return
         if self.release_job:
             self.root.after_cancel(self.release_job)
@@ -5215,7 +5330,26 @@ class App:
             self.set_status("Субтитры не найдены: %s" % why)
             return
         self.set_status("Субтитров нет (%s) — перевожу по звуку." % why)
+        if not self.models_ok(False):                                # для звука нужна модель распознавания
+            return
         self.start_engine()
+
+    def models_ok(self, captions_only):
+        """Нужные модели на месте? Если нет — скачиваем ВЫБРАННЫЕ (настройки не меняем) и включаем перевод после загрузки.
+        Для перевода по субтитрам модель распознавания не нужна."""
+        need_w = not captions_only and not HUB.whisper_ready(CFG["whisper"])
+        need_t = not HUB.translator_ready()
+        if not (need_w or need_t):
+            return True
+        if self.dl_thread is not None and self.dl_thread.is_alive():
+            self.set_status("Модели ещё загружаются — перевод включится сам.")
+            return False
+        what = " и ".join(x for x in (("модель распознавания «%s»" % CFG["whisper"]) if need_w else "",
+                                      "модель перевода" if need_t else "") if x)
+        self.set_status("Нужно скачать: %s. Скачиваю сама, потом перевод включится." % what)
+        self.subs.flash("Скачиваю: %s. Прогресс — в окне Babelo (F10)" % what, 8000)
+        self.download(whisper=need_w, then_start=True)
+        return False
 
     def start_engine(self):
         self.engine = Engine(self)
@@ -5566,6 +5700,7 @@ class App:
         ttk.Checkbutton(parent, text="Приостанавливать видео, пока фраза не договорит (голос не перебивается)",
                         variable=V.v_pause_speech, command=ps_opt).pack(anchor="w", padx=12)
         ttk.Button(parent, text="Не успевает озвучивать", command=self.show_speed_help).pack(anchor="w", padx=12, pady=2)
+        ttk.Button(parent, text="Не успевает распознавать", command=self.show_model_help).pack(anchor="w", padx=12, pady=2)
         V.refresh_controls = lambda: (base_refresh(), V.v_pause_speech.set(bool(CFG.get("pause_speech", False))))
         V.v_esc = tk.BooleanVar(value=bool(CFG.get("esc_stops", True)))
 
@@ -5706,7 +5841,7 @@ class App:
         if frac is not None:
             self.vbar(frac * 100)
 
-    def download(self):
+    def download(self, whisper=True, then_start=False):
         if self.dl_thread is not None and self.dl_thread.is_alive():
             self.set_status("Загрузка уже идёт — следите за полосой ниже.")
             return
@@ -5715,11 +5850,14 @@ class App:
 
         def run():
             try:
-                HUB.download(CFG["whisper"], lambda t, f: self.ui(self._on_progress, t, f), self.dl_cancel)
+                HUB.download(CFG["whisper"], lambda t, f: self.ui(self._on_progress, t, f), self.dl_cancel, whisper)
                 mid = neural_id(CFG["target"]) if CFG["engine"] == "neural" else None
                 if mid:
                     download_neural(mid, lambda t, f: self.ui(self._on_progress, t, f), self.dl_cancel)
-                self.ui(self.set_status, "Модели готовы ✓ Включите видео и нажмите F10.")
+                self.ui(self.set_status, "Модели готовы ✓ Включите видео и нажмите F10." if not then_start
+                        else "Модели скачаны ✓ Включаю перевод…")
+                if then_start:
+                    self.ui(self.start)
             except Cancelled:
                 self.ui(self.set_status, "Загрузка отменена. «Скачать модели» продолжит с того же места.")
             except Exception as e:
