@@ -131,7 +131,7 @@
     if (document.visibilityState !== "visible" && !pinnedHere) return;
     const v = pickVideo();
     if (!v) return;
-    const body = { tab: TAB, vkey: videoKey(), ad: !!window.__babeloAd, pos: v.currentTime, playing: !v.paused && !v.ended, rate: v.playbackRate, ack: lastCmd,
+    const body = { tab: TAB, vkey: videoKey(), url: location.href, ad: !!window.__babeloAd, pos: v.currentTime, playing: !v.paused && !v.ended, rate: v.playbackRate, ack: lastCmd,
       seek: isFinite(v.duration) && v.duration > 0 && !!(v.seekable && v.seekable.length) };
     const r = await bg({ type: "local", path: "/media/state", body });
     if (!r.ok || !r.data) { nextTry = Date.now() + 3000; return; }
