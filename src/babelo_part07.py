@@ -1,0 +1,396 @@
+        cs.bind("<<ComboboxSelected>>", pick_src)
+        cd.bind("<<ComboboxSelected>>", pick_dst)
+        cw.bind("<<ComboboxSelected>>", pick_whisper)
+        ce.bind("<<ComboboxSelected>>", pick_engine)
+        V.cv.bind("<<ComboboxSelected>>", pick_voice)
+        fill_voices()
+
+        # те же настройки, что в коротком меню: режимы, субтитры, паузы, повторы, громкость
+        V.refresh_controls = add_controls(parent, False, self)
+        V.v_pause_speech = tk.BooleanVar(value=bool(CFG.get("pause_speech", False)))
+        base_refresh = V.refresh_controls
+
+        def ps_opt():
+            CFG["pause_speech"] = bool(V.v_pause_speech.get())
+            save_settings()
+        ttk.Checkbutton(parent, text="Приостанавливать видео, пока фраза не договорит (голос не перебивается)",
+                        variable=V.v_pause_speech, command=ps_opt).pack(anchor="w", padx=12)
+        ttk.Button(parent, text="Не успевает озвучивать", command=self.show_speed_help).pack(anchor="w", padx=12, pady=2)
+        ttk.Button(parent, text="Не успевает распознавать", command=self.show_model_help).pack(anchor="w", padx=12, pady=2)
+        V.refresh_controls = lambda: (base_refresh(), V.v_pause_speech.set(bool(CFG.get("pause_speech", False))))
+        V.v_esc = tk.BooleanVar(value=bool(CFG.get("esc_stops", True)))
+
+        def chg2():
+            CFG["esc_stops"] = bool(V.v_esc.get())
+            save_settings()
+        ttk.Checkbutton(parent, text="Esc выключает перевод (пока перевод включён, Esc не работает в других программах)",
+                        variable=V.v_esc, command=chg2).pack(anchor="w", padx=12, pady=(8, 0))
+
+        # потоки распознавания — только здесь
+        lab = ttk.Label(parent, text="")
+        lab.pack(anchor="w", padx=12, pady=(8, 0))
+
+        def upd(v):
+            CFG["threads"] = int(float(v))
+            lab.config(text="Потоки распознавания (больше — быстрее, но тяжелее): %d" % CFG["threads"])
+        sc = ttk.Scale(parent, from_=2, to=12, orient="horizontal", command=upd)
+        sc.set(int(CFG["threads"]))
+        sc.bind("<ButtonRelease-1>", lambda e: save_settings())
+        sc.pack(fill="x", padx=12)
+        upd(CFG["threads"])
+
+        V.models_lbl = ttk.Label(parent, text="", font=("Segoe UI", 9, "bold"))
+        V.models_lbl.pack(anchor="w", padx=12, pady=(10, 0))
+        V.dl_label = ttk.Label(parent, text="Загрузка не идёт.", wraplength=640)
+        V.dl_label.pack(anchor="w", padx=12)
+        V.dl_bar = ttk.Progressbar(parent, maximum=100)
+        V.dl_bar.pack(fill="x", padx=12, pady=2)
+        V.stats_lbl = ttk.Label(parent, text="Перевод выключен.", wraplength=640)
+        V.stats_lbl.pack(anchor="w", padx=12, pady=2)
+        tkf = ttk.Frame(parent)
+        tkf.pack(fill="x", padx=12, pady=2)
+        ttk.Label(tkf, text="Токен GitHub (нужен только для закрытого репозитория):").pack(side="left")
+        V.v_token = tk.StringVar(value=str(CFG.get("github_token", "")))
+        te = ttk.Entry(tkf, textvariable=V.v_token, show="•", width=22)
+        te.pack(side="left", padx=6)
+
+        def save_token(_=None):
+            CFG["github_token"] = V.v_token.get().strip()
+            save_settings()
+        te.bind("<FocusOut>", save_token)
+        bar = ttk.Frame(parent)
+        bar.pack(fill="x", padx=8, pady=8)
+        ttk.Button(bar, text="Скачать модели", command=self.download).pack(side="left", padx=4)
+        ttk.Button(bar, text="Отмена загрузки", command=lambda: self.dl_cancel.set()).pack(side="left", padx=4)
+        V.btn_update = ttk.Button(bar, text="Проверить обновления", command=self.on_update_btn)
+        V.btn_update.pack(side="left", padx=4)
+        ttk.Button(bar, text="Обновить из файла…", command=self.update_from_file).pack(side="left", padx=4)
+        ttk.Button(bar, text="Проверить голос", command=self.test_voice).pack(side="left", padx=4)
+        if dark:
+            restyle(parent)
+        enable_clipboard_all(parent, self.root)
+        self.views.append(V)
+        return V
+
+    def ensure_voice_async(self):
+        """Выбран нейроголос, а файлов нет: скачиваем его в фоне (прогресс на полосе загрузки)."""
+        if CFG["engine"] != "neural":
+            return
+        mid = neural_id(CFG["target"])
+        if not mid or neural_ready(mid):
+            return
+        if self.voice_thread is not None and self.voice_thread.is_alive():
+            return
+        self.voice_cancel.clear()
+
+        def run():
+            try:
+                download_neural(mid, lambda t, f: self.ui(self._on_progress, t, f), self.voice_cancel)
+                self.ui(self.set_status, "Голос скачан ✓ Нажмите «Проверить голос».")
+            except Cancelled:
+                self.ui(self.set_status, "Загрузка голоса отменена.")
+            except Exception as e:
+                self.ui(self.set_status, "Не удалось скачать голос: %s. Пока говорит голос Windows; повторите выбор голоса." % e)
+                log(traceback.format_exc())
+        self.voice_thread = threading.Thread(target=run, daemon=True)
+        self.voice_thread.start()
+        self.set_status("Скачиваю нейроголос (~60 МБ) — прогресс на полосе загрузки.")
+
+    def browser_open(self, text, search=None):
+        try:
+            self.browser.open(text, search)
+            self.set_status("Встроенный браузер открыт. Включите видео — перевод начнётся сам (или нажмите F10).")
+        except Exception as e:
+            self.set_status("Встроенный браузер: %s" % e)
+            log(traceback.format_exc())
+
+    def vset(self, name, **kw):
+        for v in list(self.views):
+            try:
+                getattr(v, name).config(**kw)
+            except Exception:
+                pass
+
+    def vbar(self, value):
+        for v in list(self.views):
+            try:
+                v.dl_bar["value"] = value
+            except Exception:
+                pass
+
+    def pick_file(self):
+        p = filedialog.askopenfilename(title="Видео или аудио", filetypes=[
+            ("Видео и аудио", "*.mp4 *.mkv *.avi *.mov *.webm *.m4v *.ts *.mp3 *.m4a *.wav *.flac *.ogg"), ("Все файлы", "*.*")])
+        if p:
+            self.open_file(p)
+
+    def pick_url(self):
+        u = simpledialog.askstring("Ссылка", "Прямая ссылка на видео или аудио (mp4, m3u8, mp3…):", parent=self.root)
+        if u:
+            self.open_file(u.strip())
+
+    def open_file(self, path):
+        if not HUB.ready(CFG["whisper"]):
+            self.set_status("Сначала скачайте модели (кнопка «Скачать модели»).")
+            return
+        if self.engine is not None or self.filesess is not None:
+            self.stop()
+        try:
+            self.filesess = FileSession(self, path)
+        except Exception as e:
+            self.filesess = None
+            self.set_status("Не удалось открыть проигрыватель: %s" % e)
+            log(traceback.format_exc())
+            return
+        self.banner.on(HINT)
+        if CFG.get("esc_stops"):
+            self.esc_hotkey(True)
+        self.set_status("Файл открыт: перевод готовится вперёд, потом видео пойдёт с переводом. F10 — меню.")
+
+    def refresh_models_state(self):
+        w = os.path.exists(os.path.join(HUB.whisper_dir(CFG["whisper"]), "model.bin"))
+        n = os.path.exists(os.path.join(NLLB_DIR, "model.bin"))
+        self.vset("models_lbl", text="Модели:  распознавание (%s) — %s     перевод (NLLB) — %s" % (
+            CFG["whisper"], "✓ скачано" if w else "✗ нет", "✓ скачано" if n else "✗ нет"))
+
+    def _on_progress(self, text, frac):
+        self.vset("dl_label", text=text)
+        if frac is not None:
+            self.vbar(frac * 100)
+
+    def download(self, whisper=True, then_start=False):
+        if self.dl_thread is not None and self.dl_thread.is_alive():
+            self.set_status("Загрузка уже идёт — следите за полосой ниже.")
+            return
+        self.dl_cancel.clear()
+        self.vbar(0)
+
+        def run():
+            try:
+                HUB.download(CFG["whisper"], lambda t, f: self.ui(self._on_progress, t, f), self.dl_cancel, whisper)
+                mid = neural_id(CFG["target"]) if CFG["engine"] == "neural" else None
+                if mid:
+                    download_neural(mid, lambda t, f: self.ui(self._on_progress, t, f), self.dl_cancel)
+                self.ui(self.set_status, "Модели готовы ✓ Включите видео и нажмите F10." if not then_start
+                        else "Модели скачаны ✓ Включаю перевод…")
+                if then_start:
+                    self.ui(self.start)
+            except Cancelled:
+                self.ui(self.set_status, "Загрузка отменена. «Скачать модели» продолжит с того же места.")
+            except Exception as e:
+                self.ui(self.set_status, "Ошибка загрузки: %s. Проверьте интернет и нажмите «Скачать модели» — загрузка продолжится." % e)
+                log(traceback.format_exc())
+            finally:
+                self.ui(self.refresh_models_state)
+        self.dl_thread = threading.Thread(target=run, daemon=True)
+        self.dl_thread.start()
+        self.set_status("Загрузка моделей началась — прогресс на полосе ниже.")
+
+    # --- обновления: новая версия ставится ПОВЕРХ старой, модели и настройки остаются
+    def on_update_btn(self):
+        if self.pending_local:
+            self.install_local()
+        elif self.pending_update:
+            self.install_update()
+        else:
+            self._local_scan(True)
+            if not self.pending_local:
+                self.check_updates(False)
+
+    def _local_scan(self, manual=False):
+        """Новая версия, скачанная из чата в «Загрузки», находится сама."""
+        try:
+            found = find_local_update()
+        except Exception as e:
+            log("поиск обновления в «Загрузках»: %s" % e)
+            found = None
+        if found and (not self.pending_local or found[0] > self.pending_local[0]):
+            self.pending_local = found
+            self.vset("btn_update", text="Установить обновление (%s)" % found[0])
+            self.set_status("Найдена новая версия %s в «Загрузках». Нажмите «Установить обновление» — программа перезапустится сама." % found[0])
+            if not manual and self.root.state() != "withdrawn":
+                self.subs.flash("Найдено обновление Babelo (%s). Откройте окно Babelo и нажмите «Установить обновление»." % found[0], 8000)
+        if not manual:
+            self.root.after(60000, self._local_scan)
+
+    def install_local(self, path=None):
+        if self.engine is not None or self.filesess is not None:
+            self.set_status("Сначала выключите перевод (Esc или кнопка «Выключить перевод»), потом обновляйте.")
+            return
+        path = path or (self.pending_local[1] if self.pending_local else None)
+        if not path:
+            return
+        self.set_status("Устанавливаю обновление…")
+
+        def run():
+            try:
+                ver = install_local_update(path)
+                log("обновление из файла установлено: %s (%s)" % (ver, path))
+                self.ui(self.set_status, "Обновление %s установлено. Перезапускаю программу…" % ver)
+                self.pending_local = None
+                self.ui(self.root.after, 1200, self.restart_program)
+            except Exception as e:
+                log(traceback.format_exc())
+                self.ui(self.set_status, "Не удалось установить обновление: %s" % e)
+        threading.Thread(target=run, daemon=True).start()
+
+    def update_from_file(self):
+        path = filedialog.askopenfilename(parent=self.root, title="Файл обновления Babelo (babelo-windows.zip или babelo.py)",
+                                          initialdir=downloads_dir(), filetypes=[("Обновление Babelo", "*.zip *.py"), ("Все файлы", "*.*")])
+        if not path:
+            return
+        ver = read_update_version(path)
+        if not ver:
+            self.set_status("В этом файле нет обновления Babelo.")
+        elif ver <= APP_VERSION:
+            self.set_status("Версия в файле (%s) не новее установленной (%s)." % (ver, APP_VERSION))
+        else:
+            self.install_local(path)
+
+    def _overlay_ok(self):
+        """Обновление «поверх» запустилось и проработало 20 секунд — отметка о неудачном запуске снимается."""
+        try:
+            os.remove(os.path.join(os.environ.get("BABELO_OVERLAY_DIR", ""), "starting.flag"))
+        except OSError:
+            pass
+
+    def check_updates(self, silent=False):
+        def run():
+            try:
+                build, asset = check_update()
+                if build > APP_BUILD and asset:
+                    self.ui(self.offer_update, build, asset, silent)
+                elif not silent:
+                    self.ui(self.set_status, "У вас последняя версия (сборка %d)." % APP_BUILD)
+            except Exception as e:
+                log("проверка обновлений: %s" % e)
+                if not silent:
+                    self.ui(self.set_status, "Не удалось проверить обновления: %s" % e)
+        threading.Thread(target=run, daemon=True).start()
+
+    def offer_update(self, build, asset, silent):
+        self.pending_update = (build, asset)
+        self.vset("btn_update", text="Установить обновление (сборка %d)" % build)
+        self.set_status("Вышла новая версия (сборка %d, у вас %d). Нажмите «Установить обновление»." % (build, APP_BUILD))
+        if silent and self.root.state() != "withdrawn" and self.engine is None:
+            if messagebox.askyesno("Babelo", "Вышла новая версия (сборка %d). Установить сейчас?\n"
+                                              "Модели и настройки сохранятся, удалять ничего не нужно." % build):
+                self.install_update()
+
+    def install_update(self):
+        if not getattr(sys, "frozen", False):
+            self.set_status("Обновление работает только в собранной программе Babelo.exe.")
+            return
+        if self.engine is not None:
+            self.set_status("Сначала выключите перевод (Esc или кнопка «Выключить перевод»), потом обновляйте.")
+            return
+        if not self.pending_update:
+            self.check_updates(False)
+            return
+        if self.dl_thread is not None and self.dl_thread.is_alive():
+            self.set_status("Загрузка уже идёт — следите за полосой ниже.")
+            return
+        build, asset = self.pending_update
+        zip_path = os.path.join(tempfile.gettempdir(), "Babelo-update-%d.zip" % build)
+        self.dl_cancel.clear()
+        self.vbar(0)
+
+        def run():
+            try:
+                download_asset(asset, zip_path, lambda t, f: self.ui(self._on_progress, t, f), self.dl_cancel)
+                self.ui(self._finish_update, zip_path)
+            except Cancelled:
+                self.ui(self.set_status, "Загрузка обновления отменена.")
+            except Exception as e:
+                self.ui(self.set_status, "Не удалось скачать обновление: %s" % e)
+                log(traceback.format_exc())
+        self.dl_thread = threading.Thread(target=run, daemon=True)
+        self.dl_thread.start()
+        self.set_status("Скачиваю обновление — прогресс на полосе ниже.")
+
+    def _finish_update(self, zip_path):
+        try:
+            launch_updater(zip_path)
+        except Exception as e:
+            self.set_status("Не удалось запустить установку обновления: %s" % e)
+            return
+        self.set_status("Устанавливаю обновление… Babelo закроется, откроется чёрное окно установки (не закрывайте его) — потом программа запустится сама.")
+        self.muter.restore()
+        self.master.set(False)
+        self.remember_all_geometry()
+        save_settings()
+        try:
+            NEURAL.close()
+        except Exception:
+            pass
+        self.root.after(1200, lambda: os._exit(0))
+
+    def _tick(self):
+        e = self.engine
+        if self.filesess is not None:
+            fs = self.filesess
+            txt = "Проигрыватель: %s · фраз переведено: %d · язык файла: %s" % (fs.status, len(fs.items), fs.src_lang)
+        elif e is None:
+            txt = "Перевод выключен. F10 — включить. Расширение браузера: %s." % ("подключено" if BRIDGE.fresh() else "не подключено")
+        else:
+            if not e.listening:
+                sound = "подключаюсь к звуку компьютера…"
+            else:
+                sound = "звук идёт" if time.time() - e.last_loud < 2 else "тихо (включите видео или музыку)"
+            s = e.stats
+            if self.media.available():
+                player = "плеер: %s%s" % ("расширение браузера" if self.media.src == "ext" else "Windows",
+                                          "" if self.media.can_seek() else ", без перемотки")
+            else:
+                player = "плеер не найден"
+            txt = "Перевод включён · слышу: %s · %s · фраз услышано %d, распознано %d, переведено %d, озвучено %d, ошибок %d" % (
+                sound, player, s["heard"], s["recognised"], s["translated"], s["spoken"], s["errors"])
+        self.vset("stats_lbl", text=txt)
+        self.vset("ad_info", text="%s · заблокировано запросов: %d" % (ADBLOCK.info, ADBLOCK.blocked))
+        self.root.after(1000, self._tick)
+
+    def test_voice(self):
+        def run():
+            com_init()
+            try:
+                Tts().speak(TEST_PHRASE.get(CFG["target"], TEST_PHRASE["en"]), CFG["target"], threading.Event())
+                self.ui(self.set_status, "Проверка голоса выполнена. Вы слышали голос?")
+            except Exception as e:
+                self.ui(self.set_status, "Ошибка озвучки: %s" % e)
+                log(traceback.format_exc())
+        threading.Thread(target=run, daemon=True).start()
+
+    def run(self):
+        self.root.mainloop()
+
+def main():
+    if len(sys.argv) >= 3 and sys.argv[1] == "--neural-worker":      # отдельный процесс озвучки нейроголосом
+        try:
+            lf = open(neural_worker_log_path(), "a", buffering=1)
+            os.dup2(lf.fileno(), 1)
+            os.dup2(lf.fileno(), 2)
+        except Exception:
+            pass
+        neural_worker_main(int(sys.argv[2]))
+        return
+    k32 = ctypes.windll.kernel32
+    mutex = k32.CreateMutexW(None, False, "Babelo_single_instance")
+    if k32.GetLastError() == 183:
+        try:                                                       # окно уже работающей программы — на передний план
+            import requests
+            requests.post("http://127.0.0.1:%d/app/show" % LocalServer.PORT, json={}, timeout=3).raise_for_status()
+            return
+        except Exception:
+            pass
+        r = tk.Tk(); r.withdraw()
+        messagebox.showinfo("Babelo", "Babelo уже запущен. Значок — возле часов, F10 — включить перевод.")
+        return
+    try:
+        App().run()
+    except Exception:
+        log(traceback.format_exc())
+        raise
+
+if __name__ == "__main__":
+    main()
+
