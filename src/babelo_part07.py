@@ -1,3 +1,29 @@
+            V.v_voice.set(CFG.get("voice", ""))                         # при запуске сохранённый голос не трогаем
+
+        def pick_dst(_=None):
+            CFG["target"] = codes[names.index(V.v_dst.get())]
+            fill_voices(reset=True)
+            save_settings()
+            self.ensure_voice_async()
+
+        def pick_whisper(_=None):
+            CFG["whisper"] = V.v_whisper.get()
+            save_settings()
+            self.refresh_models_state()
+            if not HUB.ready(CFG["whisper"]):
+                self.set_status("Для модели %s нужна загрузка — нажмите «Скачать модели»." % CFG["whisper"])
+
+        def pick_engine(_=None):
+            CFG["engine"] = key_of(ENGINES, V.v_engine.get())
+            fill_voices(reset=True)
+            save_settings()
+            self.ensure_voice_async()
+
+        def pick_voice(_=None):
+            CFG["voice"] = V.v_voice.get()
+            CFG.setdefault("voice_by", {})["%s:%s" % (CFG["engine"], CFG["target"])] = CFG["voice"]
+            save_settings()
+            self.ensure_voice_async()
         cs.bind("<<ComboboxSelected>>", pick_src)
         cd.bind("<<ComboboxSelected>>", pick_dst)
         cw.bind("<<ComboboxSelected>>", pick_whisper)
@@ -145,7 +171,7 @@
         self.banner.on(HINT)
         if CFG.get("esc_stops"):
             self.esc_hotkey(True)
-        self.set_status("Файл открыт: перевод готовится вперёд, потом видео пойдёт с переводом. F10 — меню.")
+        self.set_status("Файл открыт: перевод готовится вперёд, потом видео пойдёт с переводом. F10 — окно настроек.")
 
     def refresh_models_state(self):
         w = os.path.exists(os.path.join(HUB.whisper_dir(CFG["whisper"]), "model.bin"))

@@ -1,3 +1,10 @@
+                self._cosmetic(line, sep)
+                return
+        if "#$#" in line:
+            self._cosmetic_css(line)
+            return
+        if "#%#" in line or "#@$#" in line or "#@%#" in line or "$$" in line:
+            return                                                   # фрагменты ABP и фильтры HTML — не поддерживаем
         exc = line.startswith("@@")
         if exc:
             line = line[2:]
@@ -1160,7 +1167,3 @@ ICON_PNG_B64 = (
     "6zMvQZBitQfWeQGFxBc+vvQJlKTgSYoBlIpQLsOGMcGhA7B53NBXUmzeKbO/+e/PeB/4o09ctMG5V3fTjz9n/18ogfq/Fb4Q2lq7"
     "Xw/d/c13ffSvN9/+g3dm3ziTeCstQdpWtBqCsA1RB6KeIAohiSGJyJVBk8UGnWpMmmHWH1NsmmLXvs4ySFNslmB1Bln+9dqjTvOo"
     "McsfU9AJQicIk4KOMVlKHMZE7R5Jt4cUGZPDAdfvHeAF1w1x13UVbt1p2TmwQDU9j+3OcdctG9k0UaPTyYhiiGJIEkuypsB5Tr9W"
-    "ZBIIwkgTRoI777yRG244wNGjx5meXqRUKq5nHE7wMg8mXXAnpSJNEgSWzVt2cu2WjWwa6mfrxg284BrBuaUi5+aKeNIZgcgNRhgD"
-    "GoQBafNLC4QGHQs6bReVDw9D2NDyla+dzHbv2DX0rS/OvTHxx+435hOL7jh41v6/4wGkEMIUrd0Yjt7z3ff9499u3XjHDv2104nS"
-    "oaJTF/Q6lqQnSENn9WniblqWgk4MJnOWTubCfJt/GKtdCiDWTCx3+UJnYDUit/o1N0/uxiW5VWEwOiNNNXGisan7nWJRMN4vOLBz"
-    "kL07RigHCX62SnNplplLF1mYn6dRr9Nut0iTBIDBwSq//Es/zlve9DK6PUOSZCglr9QerMhrDBZrBcaueQdLnBiq1QJx2OAvPvw/"

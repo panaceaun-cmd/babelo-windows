@@ -12,6 +12,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Assemble babelo.py from src parts
+        run: |
+          if (Test-Path src) {
+            $t = ""
+            foreach ($f in (Get-ChildItem src -Filter "babelo_part*.py" | Sort-Object Name)) {
+              $t += [System.IO.File]::ReadAllText($f.FullName, [System.Text.Encoding]::UTF8)
+            }
+            [System.IO.File]::WriteAllText((Join-Path $PWD "babelo.py"), $t, (New-Object System.Text.UTF8Encoding($false)))
+            Write-Host ("babelo.py assembled: " + (Get-Item babelo.py).Length + " bytes")
+          }
       - name: Install packages
         run: pip install -r requirements.txt
       - name: Set build number

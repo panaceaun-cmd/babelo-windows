@@ -1,3 +1,9 @@
+        self.entry = ttk.Entry(f)
+        self.entry.pack(side="left", fill="x", expand=True, padx=4)
+        enable_clipboard(self.entry, root)
+        go_addr = lambda: self._safe(lambda: br.go(normalize_url(self.entry.get(), CFG.get("br_search", "google"))))
+        self.entry.bind("<Return>", lambda e: go_addr())
+        btn("Enter ↵", go_addr, 8)                                   # кнопка справа от адресной строки
         self.star = btn("☆", self.toggle_star)
         menu = tk.Menu(w, tearoff=0, postcommand=lambda: self._fill_menu(menu))
         mb = ttk.Menubutton(f, text="Закладки ▾", menu=menu)
@@ -727,7 +733,7 @@ class App:
     def start_engine(self):
         self.engine = Engine(self)
         self.engine.start()
-        self.set_status("Перевод включён. F10 — меню, Esc — выключить, F10 два раза подряд — перезапуск программы.")
+        self.set_status("Перевод включён. F10 — окно настроек, Esc — выключить, F10 два раза подряд — перезапуск программы.")
         self.banner.on(HINT)                                      # видна всё время, пока идёт перевод
         if CFG.get("esc_stops"):
             self.esc_hotkey(True)
@@ -834,6 +840,18 @@ class App:
         self.root.deiconify()
         self.root.lift()
 
+    def show_main_front(self):
+        """F10 (второе нажатие): главное окно со всеми настройками — поверх браузера и видео."""
+        self.show_main()
+        try:
+            if self.root.state() == "iconic":
+                self.root.state("normal")
+            self.root.attributes("-topmost", True)
+            self.root.after(400, lambda: self.root.attributes("-topmost", False))
+            self.root.focus_force()
+        except Exception:
+            pass
+
     def set_status(self, text):
         self.status.config(text=text)
         log(text)
@@ -846,7 +864,7 @@ class App:
                                wraplength=520, font=("Segoe UI", 10, "bold"))
         self.status.pack(side="left", fill="x", expand=True)
         ttk.Button(top, text="Полное закрытие программы", command=self.full_close).pack(side="right", padx=4)
-        ttk.Label(r, text="F10: включить · ещё раз: меню · Esc: выключить · два раза подряд: перезапуск программы").pack(side="bottom", pady=3)
+        ttk.Label(r, text="F10: включить · ещё раз: окно настроек · Esc: выключить · два раза подряд: перезапуск программы").pack(side="bottom", pady=3)
         self.logbox = tk.Text(r, height=7, state="disabled", bg="#111", fg="#ddd", font=("Consolas", 9))
         self.logbox.pack(side="bottom", fill="x", padx=10, pady=4)
         outer, inner, canvas = make_scroll(r)
@@ -867,7 +885,7 @@ class App:
         ttk.Button(fb2, text="Перезапустить программу (двойное F10)", command=self.restart_program).pack(side="left", padx=2)
 
         ttk.Label(parent, text="F10 в обычном браузере (Chrome, Edge…): видео встаёт на паузу, ссылка копируется и открывается во встроенном окне Babelo, "
-                               "перевод включается в выбранном режиме. F10 в окне Babelo — меню.", wraplength=480, justify="left").pack(anchor="w", padx=12, pady=(8, 0))
+                               "перевод включается в выбранном режиме. F10 в окне Babelo — окно настроек.", wraplength=480, justify="left").pack(anchor="w", padx=12, pady=(8, 0))
 
         # --- запуск и ярлыки
         ttk.Label(parent, text="Запуск и значок", font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=12, pady=(10, 0))
@@ -1032,29 +1050,3 @@ class App:
             if reset and vals and CFG.get("voice") not in vals:         # язык или тип озвучки сменил пользователь
                 remembered = (CFG.get("voice_by") or {}).get(key)
                 CFG["voice"] = remembered if remembered in vals else vals[0]
-            V.v_voice.set(CFG.get("voice", ""))                         # при запуске сохранённый голос не трогаем
-
-        def pick_dst(_=None):
-            CFG["target"] = codes[names.index(V.v_dst.get())]
-            fill_voices(reset=True)
-            save_settings()
-            self.ensure_voice_async()
-
-        def pick_whisper(_=None):
-            CFG["whisper"] = V.v_whisper.get()
-            save_settings()
-            self.refresh_models_state()
-            if not HUB.ready(CFG["whisper"]):
-                self.set_status("Для модели %s нужна загрузка — нажмите «Скачать модели»." % CFG["whisper"])
-
-        def pick_engine(_=None):
-            CFG["engine"] = key_of(ENGINES, V.v_engine.get())
-            fill_voices(reset=True)
-            save_settings()
-            self.ensure_voice_async()
-
-        def pick_voice(_=None):
-            CFG["voice"] = V.v_voice.get()
-            CFG.setdefault("voice_by", {})["%s:%s" % (CFG["engine"], CFG["target"])] = CFG["voice"]
-            save_settings()
-            self.ensure_voice_async()

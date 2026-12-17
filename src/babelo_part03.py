@@ -151,9 +151,16 @@ class Menu:
         return self.win is not None
 
     def toggle(self):
-        self.hide() if self.shown else self.show()
+        self.show()
 
     def show(self):
+        """Правой выезжающей панели больше нет: «меню» — это главное окно настроек (слева), оно показывается поверх всех окон."""
+        try:
+            self.app.show_main_front()
+        except Exception:
+            pass
+
+    def show_side_panel_unused(self):
         if self.win is not None:
             return
         G = self.GREY
@@ -938,7 +945,7 @@ class FileSession(ItemPlayer):
         self.scale.bind("<ButtonRelease-1>", self._seek_release)
         self.lbl = tk.Label(bar, text="0:00 / 0:00", fg="white", bg="#222", width=14)
         self.lbl.pack(side="left")
-        tk.Button(bar, text="Меню F10", command=self.app.menu.toggle).pack(side="left", padx=4)
+        tk.Button(bar, text="Окно настроек (F10)", command=self.app.menu.toggle).pack(side="left", padx=4)
         tk.Button(bar, text="⛶", width=3, command=self.fullscreen).pack(side="left", padx=4)
         w.protocol("WM_DELETE_WINDOW", self.app.stop)
         w.update_idletasks()
@@ -1242,10 +1249,3 @@ class AdEngine:
             return
         for sep in ("#?#", "#@#", "##"):
             if sep in line:
-                self._cosmetic(line, sep)
-                return
-        if "#$#" in line:
-            self._cosmetic_css(line)
-            return
-        if "#%#" in line or "#@$#" in line or "#@%#" in line or "$$" in line:
-            return                                                   # фрагменты ABP и фильтры HTML — не поддерживаем

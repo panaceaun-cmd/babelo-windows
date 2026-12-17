@@ -1,3 +1,7 @@
+    "ZBIIwkgTRoI777yRG244wNGjx5meXqRUKq5nHE7wMg8mXXAnpSJNEgSWzVt2cu2WjWwa6mfrxg284BrBuaUi5+aKeNIZgcgNRhgD"
+    "GoQBafNLC4QGHQs6bReVDw9D2NDyla+dzHbv2DX0rS/OvTHxx+435hOL7jh41v6/4wGkEMIUrd0Yjt7z3ff9499u3XjHDv2104nS"
+    "oaJTF/Q6lqQnSENn9WniblqWgk4MJnOWTubCfJt/GKtdCiDWTCx3+UJnYDUit/o1N0/uxiW5VWEwOiNNNXGisan7nWJRMN4vOLBz"
+    "kL07RigHCX62SnNplplLF1mYn6dRr9Nut0iTBIDBwSq//Es/zlve9DK6PUOSZCglr9QerMhrDBZrBcaueQdLnBiq1QJx2OAvPvw/"
     "+PSnv06pVCQIfIy265mEFOTv26KAYuBz840v5jV33Mh14zUKxZSRLR4PH9P83IcqZL4iTQXCKIRRKBQeHoHwKXg+BV9R9DyKgaRS"
     "ElSrgqFBy44dguuvExQ9zaYdvn7g6/Pqx3/sby4t9D/xAur3z2B/6/8yMFT/l0px3yfk7Sc+Wbw49OKv/dw/f2T/5G07sq+cTDwb"
     "Kpor0G5C1HUBX9xzFh9FliRyVq/jDJM4qyZz1k6aYbMUkSaIJMZmV2lMbunodN3ahcmQZEgM2IwkNYSxJU4VqALDg1UO7h7k3hdM"
@@ -536,7 +540,7 @@ def start_tray(app):
         import pystray
         menu = pystray.Menu(
             pystray.MenuItem("Открыть Babelo", lambda: app.ui(app.show_main), default=True),
-            pystray.MenuItem("Меню настроек (F10)", lambda: app.ui(app.menu.toggle)),
+            pystray.MenuItem("Окно настроек (F10)", lambda: app.ui(app.menu.toggle)),
             pystray.MenuItem("Включить / выключить перевод", lambda: app.ui(app.toggle_translation)),
             pystray.MenuItem("Открыть встроенный браузер", lambda: app.ui(app.browser_open, "")),
             pystray.Menu.SEPARATOR,
@@ -620,9 +624,3 @@ class BrowserBar:
         btn("▶", guard(lambda: br.js("history.forward()")))
         btn("⟳", guard(lambda: br.js("location.reload()")))
         btn("⌂", guard(lambda: br.go(normalize_url(CFG.get("br_home", "https://www.google.com")))))
-        self.entry = ttk.Entry(f)
-        self.entry.pack(side="left", fill="x", expand=True, padx=4)
-        enable_clipboard(self.entry, root)
-        go_addr = lambda: self._safe(lambda: br.go(normalize_url(self.entry.get(), CFG.get("br_search", "google"))))
-        self.entry.bind("<Return>", lambda e: go_addr())
-        btn("Enter ↵", go_addr, 8)                                   # кнопка справа от адресной строки
