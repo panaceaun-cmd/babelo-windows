@@ -42,17 +42,6 @@
         V.dl_bar.pack(fill="x", padx=12, pady=2)
         V.stats_lbl = ttk.Label(parent, text="Перевод выключен.", wraplength=640)
         V.stats_lbl.pack(anchor="w", padx=12, pady=2)
-        tkf = ttk.Frame(parent)
-        tkf.pack(fill="x", padx=12, pady=2)
-        ttk.Label(tkf, text="Токен GitHub (нужен только для закрытого репозитория):").pack(side="left")
-        V.v_token = tk.StringVar(value=str(CFG.get("github_token", "")))
-        te = ttk.Entry(tkf, textvariable=V.v_token, show="•", width=22)
-        te.pack(side="left", padx=6)
-
-        def save_token(_=None):
-            CFG["github_token"] = V.v_token.get().strip()
-            save_settings()
-        te.bind("<FocusOut>", save_token)
         bar = ttk.Frame(parent)
         bar.pack(fill="x", padx=8, pady=8)
         V.v_autoupd = tk.BooleanVar(value=bool(CFG.get("auto_update", True)))
