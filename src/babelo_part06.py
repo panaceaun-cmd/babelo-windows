@@ -1250,7 +1250,7 @@ class BannerBar(tk.Label):
             self._bw = width
             h = max(40, int(self._src.height * width / self._src.width))
             im = self._src.resize((width, h), Image.LANCZOS)
-            cap = 130                                              # баннер не выше 130 пикселей: остальное место — кнопкам и настройкам
+            cap = 100                                              # баннер не выше 100 пикселей: остальное место — кнопкам и настройкам
             if h > cap:
                 nw = int(self._src.width * cap / self._src.height)
                 small = self._src.resize((nw, cap), Image.LANCZOS)
@@ -2106,6 +2106,7 @@ class App:
 
     def _build_main(self):
         r = self.root
+        r.minsize(600, 500)                                        # ниже этого размера кнопки не уместились бы — окно дальше не сужается
         self.banner_bar = BannerBar(r)                             # золотая надпись + знак PANACEA UNIVERSAL
         self.banner_bar.pack(side="top", fill="x")
         top = tk.Frame(r)
@@ -2118,7 +2119,7 @@ class App:
         self.head_btns = tk.Frame(r)                               # главные кнопки — всегда на виду, не уходят в прокрутку
         self.head_btns.pack(side="top", fill="x")
         ttk.Label(r, text="F10: включить · ещё раз: показать/убрать окно · Esc: выключить · два раза подряд: перезапуск программы").pack(side="bottom", pady=3)
-        self.logbox = tk.Text(r, height=5, state="disabled", bg="#111", fg="#ddd", font=("Consolas", 9))
+        self.logbox = tk.Text(r, height=4, state="disabled", bg="#111", fg="#ddd", font=("Consolas", 9))
         self.logbox.pack(side="bottom", fill="x", padx=10, pady=4)
         outer, inner, canvas = make_scroll(r)
         outer.pack(side="top", fill="both", expand=True)
