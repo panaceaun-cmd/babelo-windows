@@ -1707,10 +1707,10 @@ class App:
         w.resizable(False, False)
         ttk.Label(w, text=("Выбранная модель распознавания не успевает за речью.\n" if auto else "Если распознавание не успевает за речью:\n") +
                           "Перевод ничего не пропускает: видео ждёт, пока отрезок будет готов. Чтобы шло быстрее, выберите модель полегче\n"
-                          "(tiny — самая быстрая, small — хороший баланс, medium и large-v3 точнее, но медленнее). Настройки сами не меняются.",
+                          "(tiny — самая быстрая, small — хороший баланс, medium, large-v3-turbo и large-v3 точнее, но медленнее). Настройки сами не меняются.",
                   wraplength=460, justify="left").pack(padx=14, pady=(12, 6))
         hints = {"tiny": "tiny — самая быстрая, неточная", "base": "base — быстрая", "small": "small — хороший баланс",
-                 "medium": "medium — точнее, медленнее", "large-v3": "large-v3 — самая точная, очень медленная на процессоре"}
+                 "medium": "medium — точнее, медленнее", "large-v3-turbo": "large-v3-turbo — почти как large-v3, но заметно быстрее", "large-v3": "large-v3 — самая точная, очень медленная на процессоре"}
         cb = ttk.Combobox(w, state="readonly", values=[hints[x] for x in WHISPER_SIZES], width=52)
         cb.set(hints.get(CFG["whisper"], CFG["whisper"]))
         cb.pack(padx=14, pady=4)
@@ -2241,7 +2241,7 @@ class App:
         V.cv = ttk.Combobox(f, textvariable=V.v_voice, state="readonly")
         row(0, "Язык оригинала", cs)
         row(1, "Перевод на", cd)
-        row(2, "Распознавание (tiny быстро … large-v3 точно)", cw)
+        row(2, "Распознавание (tiny быстро … large-v3-turbo / large-v3 точно)", cw)
         row(3, "Озвучка", ce)
         row(4, "Голос", V.cv)
 

@@ -17,7 +17,7 @@ if os.name != "nt":
     print("Video Translation работает только в Windows")
     sys.exit(1)
 
-APP_VERSION = "2026-12-18.25"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
+APP_VERSION = "2026-12-19.01"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
 
 
 def _overlay_bootstrap():
@@ -113,7 +113,8 @@ LANGS = {
     "ar": ("العربية", "arb_Arab", 0x01, ["ar-SA-ZariyahNeural", "ar-SA-HamedNeural"]),
     "hi": ("हिन्दी", "hin_Deva", 0x39, ["hi-IN-SwaraNeural", "hi-IN-MadhurNeural"]),
 }
-WHISPER_SIZES = ["tiny", "base", "small", "medium", "large-v3"]
+WHISPER_SIZES = ["tiny", "base", "small", "medium", "large-v3-turbo", "large-v3"]
+WHISPER_REPOS = {"large-v3-turbo": "mobiuslabsgmbh/faster-whisper-large-v3-turbo"}      # остальные — Systran/faster-whisper-<размер>
 TEST_PHRASE = {"ru": "Привет! Это проверка голоса Video Translation.", "en": "Hello! This is a Video Translation voice test."}
 
 DEFAULTS = {"target": "ru", "source": "auto", "whisper": "small", "phrase_sec": 5, "pause_ms": 400,
@@ -457,7 +458,7 @@ class ModelHub:
 
     def download(self, size, progress, cancel, whisper=True):
         if whisper:
-            fetch_repo("Systran/faster-whisper-%s" % size,
+            fetch_repo(WHISPER_REPOS.get(size) or "Systran/faster-whisper-%s" % size,
                        ["config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*"],
                        self.whisper_dir(size), "Распознавание речи (Whisper %s)" % size, progress, cancel)
         fetch_repo("skywood/nllb-200-distilled-600M-ct2-int8",
