@@ -123,7 +123,7 @@
                                        "(Язык, голос и скачанные модели не меняются.)", parent=self.root):
                 return
             for k in ("pause_s", "repeats", "block_sec", "phrase_sec", "pause_ms", "speed", "volume", "sub_size", "threads",
-                      "pause_speech", "speed_hint", "atmosphere", "esc_stops", "br_auto", "br_bar2", "br_remember", "br_ask_dir",
+                      "pause_speech", "speed_hint", "atmosphere", "separate", "esc_stops", "br_auto", "br_bar2", "br_remember", "br_ask_dir",
                       "br_adblock", "br_adv", "theme", "dark"):
                 if k in DEFAULTS:
                     CFG[k] = DEFAULTS[k]
@@ -206,6 +206,28 @@
         enable_clipboard_all(parent, self.root)
         self.views.append(G)
         apply_theme(self.root)
+
+    def ensure_sep_model_async(self):
+        """Включено отделение голоса, а модели нет: скачиваем её в фоне (прогресс — на полосе загрузки)."""
+        if sep_ready():
+            return
+        t = getattr(self, "sep_thread", None)
+        if t is not None and t.is_alive():
+            return
+        self.sep_cancel = threading.Event()
+
+        def run():
+            try:
+                download_sep(lambda tx, f: self.ui(self._on_progress, tx, f), self.sep_cancel)
+                self.ui(self.set_status, "Модель разделения звука скачана ✓ Отделение голоса заработает со следующей подгрузки.")
+            except Cancelled:
+                self.ui(self.set_status, "Загрузка модели разделения звука отменена.")
+            except Exception as e:
+                self.ui(self.set_status, "Не удалось скачать модель разделения звука: %s" % e)
+                log(traceback.format_exc())
+        self.sep_thread = threading.Thread(target=run, daemon=True)
+        self.sep_thread.start()
+        self.set_status("Скачиваю модель разделения звука (~170 МБ) — прогресс на полосе загрузки.")
 
     def ensure_voice_async(self):
         """Выбран нейроголос, а файлов нет: скачиваем его в фоне (прогресс на полосе загрузки)."""

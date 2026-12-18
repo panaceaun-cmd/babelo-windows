@@ -281,6 +281,11 @@ class Engine:
         self.guard_until = 0.0             # до этого момента свои команды плееру не считаем действиями пользователя
         self.spoken = set()
         self.silent_prep = False
+        self.raw_on = False                # копим исходный стереозвук отрезка (для отделения голоса)
+        self.raw = []
+        self.raw_total = 0
+        self.raw_sr = 48000
+        self.bgp = None
         self.own_pause = False             # видео на паузе по команде самой программы (ждём распознавание) — это НЕ пауза пользователя
         self.hold = threading.Event()      # видео поставил на паузу пользователь: перевод ждёт
         self.halt = AnyEvent(self.stop_evt, self.hold)
@@ -362,6 +367,7 @@ class Engine:
                     raise RuntimeError("не найдено устройство захвата звука (loopback)")
             ch = int(spk["maxInputChannels"])
             sr = int(spk["defaultSampleRate"])
+            self.raw_sr = sr
             raw_q = queue.Queue()
 
             def cb(in_data, frame_count, time_info, status):
@@ -381,9 +387,17 @@ class Engine:
                     data = None                                   # тишина: Windows не присылает пакеты
                 if data is None:
                     m = np.zeros(1600, dtype=np.float32)
+                    if self.raw_on:                                   # тишина: пакетов нет, но время идёт
+                        z = np.zeros((int(sr * 0.15), 2), np.float32)
+                        self.raw.append(z)
+                        self.raw_total += len(z)
                 else:
                     a = np.frombuffer(data, dtype=np.int16)
                     a = a[: len(a) // ch * ch].reshape(-1, ch).astype(np.float32) / 32768.0
+                    if self.raw_on:
+                        st2 = a[:, :2] if ch >= 2 else np.repeat(a[:, :1], 2, axis=1)
+                        self.raw.append(st2.copy())
+                        self.raw_total += len(st2)
                     m = to16k(a.mean(axis=1), sr)
                 if self.gate or self.hold.is_set() or BRIDGE.ad_active():      # свой голос, пауза или реклама
                     buf, n_samples, silent = [], 0, 0
@@ -778,6 +792,13 @@ class Engine:
             return reason
         return watch
 
+    def _stop_bg(self):
+        self.raw_on = False
+        self.raw = []
+        b, self.bgp = self.bgp, None
+        if b is not None:
+            b.stop()
+
     def continuous(self, tts):
         app = self.app
         media = app.media
@@ -802,6 +823,7 @@ class Engine:
                 except Restart as r:
                     log("непрерывный режим: %s — подгрузка начинается заново" % r)
                     self.own_pause = False
+                    self._stop_bg()
                     first, next_start = True, None
                     tts.stop_now()
                     app.muter.restore()
@@ -818,6 +840,8 @@ class Engine:
                         self.wait(0.3)
         finally:
             self.own_pause = False
+            self._stop_bg()
+            SEP.release()
             app.master.set(False)
             app.muter.restore()
             tts.stop_now()
@@ -859,6 +883,15 @@ class Engine:
             self.guard(2.0)
             media.play()                                           # при включении перевода видео запускается само
         t_play, last, unmuted = 0.0, time.time(), False
+        sep_on = bool(CFG.get("separate", False))
+        if sep_on and not sep_ready():
+            sep_on = False
+            app.ui(app.subs.flash, "Отделение голоса выключено: модель ещё не скачана (она скачивается — следите за полосой загрузки).", 6000)
+            app.ui(app.ensure_sep_model_async)
+        marks = []
+        if sep_on:
+            self.raw, self.raw_total = [], 0
+            self.raw_on = True
         while alive():
             now = time.time()
             st = media.info()
@@ -869,6 +902,8 @@ class Engine:
             if r:
                 raise Restart(r)
             pos = media.position_ms() or p0
+            if sep_on and st and st["playing"] and abs(float(st.get("rate") or 1.0) - 1.0) < 0.02:
+                marks.append((self.raw_total, pos))
             if pos >= p0 + block or t_play > block / 1000.0 * 2 + 30:
                 break
             pct = max(0, min(100, int((pos - p0) * 100 / block)))
@@ -879,8 +914,33 @@ class Engine:
                 app.master.set(False)                              # без звука запись ничего не слышит — включаем
                 unmuted = True
             time.sleep(0.15)
+        self.raw_on = False
         if not alive():
             return None
+        # --- отделение голоса от музыки и шума: считается в фоне, пока переводятся фразы
+        sep_res = None
+        if sep_on and len(marks) >= 10 and self.raw:
+            raw = np.concatenate(self.raw)
+            self.raw = []
+            sr_ = self.raw_sr
+            mp = np.array([m[1] for m in marks], dtype=np.float64)
+            mi = np.array([m[0] for m in marks], dtype=np.float64)
+            sep_res = {"done": False, "pct": 0.0, "bg": None, "a": float(np.median(mi - mp * sr_ / 1000.0))}
+
+            def sep_job(res=sep_res, raw=raw, sr_=sr_):
+                try:
+                    SEP.load(int(CFG["threads"]))
+                    t0s = time.time()
+                    voc = SEP.vocals(raw, sr_, lambda f: res.__setitem__("pct", f), self.stop_evt)
+                    res["bg"] = np.clip(raw - voc, -1.0, 1.0).astype(np.float32)
+                    log("отделение голоса: отрезок %.0f с обработан за %.0f с" % (len(raw) / float(sr_), time.time() - t0s))
+                except Exception as e:
+                    log("отделение голоса не удалось: %s" % e)
+                finally:
+                    res["done"] = True
+            threading.Thread(target=sep_job, daemon=True).start()
+        else:
+            self.raw = []
         # --- 2. ждём, пока ВЕСЬ отрезок будет распознан, переведён и озвучен заранее — иначе фразы пропадают. Видео на паузе
         t0 = time.time()
         limit = 1800.0                                             # без короткого лимита: модель любая, просто дольше
@@ -890,7 +950,8 @@ class Engine:
         while alive() and time.time() - t0 < limit:
             with self.plock:
                 left = self.pending
-            if left <= 0:
+            sep_busy = bool(sep_res) and not sep_res["done"]
+            if left <= 0 and not sep_busy:
                 break
             if not held_wait:
                 held_wait = True
@@ -902,7 +963,8 @@ class Engine:
                 raise Restart(r)
             peak = max(peak, left)
             done_pct = int((peak - left) * 100 / peak) if peak else 0
-            app.ui(app.banner.status, "⏸ Видео на паузе — так надо: перевожу отрезок · готово %d %% · осталось фраз: %d · подождите" % (done_pct, left))
+            extra = (" · отделяю голос от фона: %d %%" % int(sep_res["pct"] * 100)) if sep_busy else ""
+            app.ui(app.banner.status, "⏸ Видео на паузе — так надо: перевожу отрезок · готово %d %% · осталось фраз: %d%s · подождите" % (done_pct, left, extra))
             if not hinted and time.time() - t0 > 20:               # распознавание медленнее речи: предлагаем другую модель (сами не меняем)
                 hinted = True
                 app.ui(app.show_model_help, True)
@@ -920,10 +982,21 @@ class Engine:
             media.play()
         app.ui(app.banner.status, "▶ Подгрузка завершена — возвращаюсь к началу отрезка, сейчас пойдёт перевод")
         # --- 3. показ с переводом; фразы, которые ещё доделываются, берутся по мере готовности
+        bgp, bg_a = None, 0.0
+        if sep_res and sep_res.get("bg") is not None:
+            try:
+                bg_a = sep_res["a"]
+                bgp = BgPlayer(sep_res["bg"], self.raw_sr)
+                bgp.start(bg_a + p0 * self.raw_sr / 1000.0)
+                self.bgp = bgp
+                log("звук без голоса включён (фон отрезка)")
+            except Exception as e:
+                log("фон без голоса не включился (%s) — оставляю звуки видео между фразами" % e)
+                bgp = None
         t_play, last, shown = 0.0, time.time(), None
         line, held, held_t = SpeechLine(app, tts), False, 0.0
         app.ui(app.banner.status, "▶ Идёт перевод (голос и субтитры)")
-        atmo = bool(CFG.get("atmosphere", True))                   # звуки видео (музыка, шум) звучат, пока никто не говорит
+        atmo = bool(CFG.get("atmosphere", True)) and bgp is None   # звуки видео (музыка, шум) звучат, пока никто не говорит
         orig_off, toggled = True, 0.0                              # оригинал сейчас выключен (muter.mute() выше)
         while alive():
             now = time.time()
@@ -937,6 +1010,11 @@ class Engine:
             pos = media.position_ms()
             if pos is None or pos >= p0 + block or t_play > block / 1000.0 * 2 + 30:
                 break
+            if bgp is not None:
+                go = bool(st and st["playing"]) and not held
+                bgp.playing = go
+                if go:
+                    bgp.sync(int(bg_a + pos * self.raw_sr / 1000.0))
             if atmo and now - toggled > 0.4:
                 talking = line.busy() or any(it.start - 350 <= pos <= it.end + 500 for it in list(self.items))
                 if talking and not orig_off:
@@ -979,6 +1057,9 @@ class Engine:
             self.own_pause = False
             media.play()
         app.ui(app.banner.status, "✔ Отрезок переведён — договариваю, затем подгружаю следующий")
+        if bgp is not None:
+            self.bgp = None
+            bgp.stop()
         if atmo and not orig_off:
             app.muter.mute()                                       # договаривающий голос перевода — без оригинала
         line.drain(self.halt, 25)                                  # договорить всё, что накопилось, пока видео идёт дальше
@@ -1059,6 +1140,22 @@ def add_controls(parent, dark, app, basic=True, sliders=True):
         tk.Label(parent, text=text, anchor="w", justify="left", **kw).pack(fill="x", padx=12, pady=(8, 0))
 
     if basic:
+        sep_var = tk.BooleanVar(value=bool(CFG.get("separate", False)))
+
+        def sep_toggle():
+            CFG["separate"] = bool(sep_var.get())
+            save_settings()
+            if CFG["separate"]:
+                app.ensure_sep_model_async()
+        tk.Checkbutton(parent, text="Отделять голос от музыки и шума: звуки видео остаются, вместо речи — озвучка перевода",
+                       variable=sep_var, command=sep_toggle, anchor="w", justify="left", wraplength=460,
+                       **kw).pack(fill="x", padx=12, pady=(8, 0))
+        warn = tk.Label(parent, text="⚠ Увеличивает время подгрузки — рекомендуется только для мощного компьютера. "
+                                     "Нужна модель ~170 МБ: скачается сама при включении.", anchor="w", justify="left",
+                        wraplength=460, fg="#ffc83d" if dark else "#9a4a00", **({"bg": BG} if dark else {}))
+        warn._warn = True
+        warn.pack(fill="x", padx=34, pady=(0, 2))
+        refresh.append(lambda: sep_var.set(bool(CFG.get("separate", False))))
         lab("Режим перевода")
         cm = ttk.Combobox(parent, state="readonly", values=[t for _, t in MODES])
         cm.pack(fill="x", padx=12)

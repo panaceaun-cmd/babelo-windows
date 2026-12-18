@@ -17,7 +17,7 @@ if os.name != "nt":
     print("Video Translation работает только в Windows")
     sys.exit(1)
 
-APP_VERSION = "2026-12-18.21"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
+APP_VERSION = "2026-12-18.22"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
 
 
 def _overlay_bootstrap():
@@ -122,7 +122,7 @@ DEFAULTS = {"target": "ru", "source": "auto", "whisper": "small", "phrase_sec": 
             "esc_stops": True, "orig_vol": 15, "text_src": "auto", "ext_prompted": False,
             "br_home": "https://www.google.com", "br_auto": True, "br_remember": True,
             "br_mode": "full", "br_which": "auto", "br_search": "google", "br_ask_dir": True, "br_dl_dir": "",
-            "br_adblock": True, "br_adv": True, "voice_by": {}, "geom": {}, "pause_speech": False, "speed_hint": True, "sub_size": 22, "theme": "ocean", "dark": True, "atmosphere": True,
+            "br_adblock": True, "br_adv": True, "voice_by": {}, "geom": {}, "pause_speech": False, "speed_hint": True, "sub_size": 22, "theme": "ocean", "dark": True, "atmosphere": True, "separate": False,
             "autostart": True, "auto_update": True, "br_bar2": False, "shortcuts_done": False}
 
 # ---------------------------------------------------------------- журнал и настройки
@@ -1085,6 +1085,187 @@ def list_sapi_voices(lang):
         return []
 
 # ---------------------------------------------------------------- заглушение оригинала
+# ---------------------------------------------------------------- отделение голоса от музыки и шума (модель HT-Demucs, ONNX)
+SEP_URL = "https://huggingface.co/StemSplitio/htdemucs-onnx/resolve/main/htdemucs_fp16weights.onnx"
+SEP_DIR = os.path.join(MODELS_DIR, "sep")
+SEP_FILE = os.path.join(SEP_DIR, "htdemucs_fp16weights.onnx")
+
+def sep_ready():
+    try:
+        return os.path.exists(SEP_FILE) and os.path.getsize(SEP_FILE) > (100 << 20)
+    except OSError:
+        return False
+
+def download_sep(progress, cancel):
+    """Скачивает модель разделения звука (~170 МБ): с докачкой и прогрессом."""
+    import requests
+    if sep_ready():
+        return
+    os.makedirs(SEP_DIR, exist_ok=True)
+    part = SEP_FILE + ".part"
+    attempts = 0
+    while True:
+        if cancel.is_set():
+            raise Cancelled()
+        have = os.path.getsize(part) if os.path.exists(part) else 0
+        try:
+            hdr = {"User-Agent": "VideoTranslation/2"}
+            if have:
+                hdr["Range"] = "bytes=%d-" % have
+            with requests.get(SEP_URL, headers=hdr, stream=True, timeout=(20, 40), allow_redirects=True) as r:
+                if r.status_code == 416:
+                    break
+                r.raise_for_status()
+                if have and r.status_code != 206:
+                    have = 0
+                total = have + int(r.headers.get("Content-Length") or 0)
+                last = 0.0
+                with open(part, "ab" if have else "wb") as f:
+                    for chunk in r.iter_content(1 << 20):
+                        if cancel.is_set():
+                            raise Cancelled()
+                        f.write(chunk)
+                        have += len(chunk)
+                        if time.time() - last > 0.4:
+                            last = time.time()
+                            progress("Модель разделения звука: %d%% (%d из %d МБ)" % (have * 100 // max(total, 1), have >> 20, total >> 20),
+                                     have / float(max(total, 1)))
+            break
+        except Cancelled:
+            raise
+        except Exception as e:
+            attempts += 1
+            if attempts >= 6:
+                raise
+            log("обрыв связи при загрузке модели разделения: %s — продолжаю (попытка %d)" % (str(e)[:80], attempts))
+            time.sleep(3)
+    os.replace(part, SEP_FILE)
+    progress("Модель разделения звука скачана ✓", 1.0)
+
+def _resample2(x, sr_from, sr_to):
+    """x: (каналы, отсчёты). Линейная передискретизация (для оценки голоса её достаточно)."""
+    if sr_from == sr_to or x.shape[1] == 0:
+        return x
+    n_to = int(round(x.shape[1] * sr_to / float(sr_from)))
+    pos = np.linspace(0, x.shape[1] - 1, n_to)
+    base = np.arange(x.shape[1])
+    return np.stack([np.interp(pos, base, ch).astype(np.float32) for ch in x])
+
+class Separator:
+    """HT-Demucs в формате ONNX: вход — стерео 44,1 кГц отрезками по 7,8 с, выход — барабаны, бас, прочее, голос.
+    Нужен только голос: «фон» = исходный звук минус голос (музыка, шум, эффекты остаются как были)."""
+    SEG = 343980
+    SR = 44100
+
+    def __init__(self):
+        self.sess = None
+        self.inp = self.out = None
+
+    def load(self, threads):
+        if self.sess is not None:
+            return
+        import onnxruntime as ort
+        so = ort.SessionOptions()
+        so.intra_op_num_threads = max(2, int(threads))
+        so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        self.sess = ort.InferenceSession(SEP_FILE, so, providers=["CPUExecutionProvider"])
+        self.inp = self.sess.get_inputs()[0].name
+        self.out = self.sess.get_outputs()[0].name
+
+    def release(self):
+        self.sess = None
+        gc.collect()
+
+    def vocals(self, stereo, sr, progress=None, cancel=None):
+        """stereo: (отсчёты, 2) float32 на частоте sr. Возвращает голос той же формы."""
+        n0 = stereo.shape[0]
+        x = _resample2(np.ascontiguousarray(stereo.T.astype(np.float32)), sr, self.SR)
+        n, seg = x.shape[1], self.SEG
+        stride = int(seg * 0.75)                                  # перекрытие 25 %, как в самом Demucs
+        w = np.concatenate([np.arange(1, seg // 2 + 1), np.arange(seg - seg // 2, 0, -1)]).astype(np.float32)
+        w /= w.max()
+        out = np.zeros((2, n), np.float32)
+        wsum = np.zeros(n, np.float32)
+        offs, o = [], 0
+        while True:
+            offs.append(o)
+            if o + seg >= n:
+                break
+            o += stride
+        for i, off in enumerate(offs):
+            if cancel is not None and cancel.is_set():
+                raise Cancelled()
+            chunk = x[:, off:off + seg]
+            valid = chunk.shape[1]
+            if valid < seg:
+                chunk = np.pad(chunk, ((0, 0), (0, seg - valid)))
+            y = self.sess.run([self.out], {self.inp: chunk[None].astype(np.float32)})[0]
+            y = np.asarray(y)[0, 3, :, :valid]                   # порядок: барабаны, бас, прочее, голос
+            out[:, off:off + valid] += y * w[:valid]
+            wsum[off:off + valid] += w[:valid]
+            if progress:
+                progress((i + 1) / float(len(offs)))
+        out /= np.maximum(wsum, 1e-6)
+        v = _resample2(out, self.SR, sr)
+        if v.shape[1] < n0:
+            v = np.pad(v, ((0, 0), (0, n0 - v.shape[1])))
+        return np.ascontiguousarray(v[:, :n0].T)
+
+SEP = Separator()
+
+class BgPlayer:
+    """Играет «фон» (звук без голоса) через устройство воспроизведения по умолчанию; положение подстраивается под видео."""
+    def __init__(self, audio, sr):
+        self.audio, self.sr = audio.astype(np.float32), int(sr)
+        self.idx = 0
+        self.playing = False
+        self.p = None
+        self.stream = None
+        self.lat = 0.0
+
+    def start(self, first_idx):
+        import pyaudiowpatch as pa
+        self.pa = pa
+        self.p = pa.PyAudio()
+        wasapi = self.p.get_host_api_info_by_type(pa.paWASAPI)
+        dev = self.p.get_device_info_by_index(wasapi["defaultOutputDevice"])
+        self.stream = self.p.open(format=pa.paFloat32, channels=2, rate=self.sr, output=True,
+                                  output_device_index=dev["index"], frames_per_buffer=int(self.sr * 0.03),
+                                  stream_callback=self._cb)
+        try:
+            self.lat = float(self.stream.get_output_latency())
+        except Exception:
+            self.lat = 0.08
+        self.idx = int(first_idx + self.lat * self.sr)
+        self.stream.start_stream()
+
+    def _cb(self, in_data, frames, time_info, status):
+        out = np.zeros((frames, 2), np.float32)
+        if self.playing:
+            i = self.idx
+            self.idx = i + frames
+            lo = max(0, i)
+            seg = self.audio[lo:i + frames]
+            if len(seg):
+                out[lo - i: lo - i + len(seg)] = seg
+        return (out.tobytes(), self.pa.paContinue)
+
+    def sync(self, want_idx):
+        want = int(want_idx + self.lat * self.sr)
+        if abs(self.idx - want) > 0.25 * self.sr:                  # разошлись больше чем на 0,25 с — подтягиваем
+            self.idx = want
+
+    def stop(self):
+        try:
+            if self.stream is not None:
+                self.stream.stop_stream()
+                self.stream.close()
+            if self.p is not None:
+                self.p.terminate()
+        except Exception:
+            pass
+        self.stream = self.p = None
+
 class Muter:
     """Выключает звук ВСЕХ других программ на время озвучки (звук самого Video Translation остаётся)."""
     def __init__(self):

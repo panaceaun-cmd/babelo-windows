@@ -1271,7 +1271,7 @@ def theme_palette():
     t = THEMES.get(CFG.get("theme", "ocean"), THEMES["ocean"])
     bg, panel, field, accent = t[1] if dark else t[2]
     return {"dark": dark, "bg": bg, "panel": panel, "field": field, "accent": accent,
-            "fg": "#f4f7ff" if dark else "#101828", "dim": "#b9c6ee" if dark else "#3a4660"}
+            "warn": "#ffc83d" if dark else "#9a4a00", "fg": "#f4f7ff" if dark else "#101828", "dim": "#b9c6ee" if dark else "#3a4660"}
 
 def _theme_walk(w, pal):
     for c in w.winfo_children():
@@ -1286,7 +1286,7 @@ def _theme_walk(w, pal):
             elif cls in ("Frame", "Canvas"):
                 c.config(bg=pal["bg"])
             elif cls == "Label":
-                c.config(bg=pal["bg"], fg=pal["fg"])
+                c.config(bg=pal["bg"], fg=pal["warn"] if getattr(c, "_warn", False) else pal["fg"])
             elif cls == "Scale":
                 c.config(bg=pal["bg"], fg=pal["fg"], troughcolor=pal["panel"], activebackground=pal["accent"], highlightthickness=0)
             elif cls in ("Checkbutton", "Radiobutton"):
