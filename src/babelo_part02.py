@@ -1038,7 +1038,7 @@ def add_slider(parent, dark, title, lo, hi, key):
     upd(CFG[key])
     return lambda: sc.set(int(CFG[key]))
 
-def add_controls(parent, dark, app):
+def add_controls(parent, dark, app, basic=True, sliders=True):
     """Общий набор настроек для короткого и для главного меню. Возвращает функцию «обновить из настроек»."""
     kw = dict(bg=BG, fg="white") if dark else {}
     refresh = []
@@ -1046,55 +1046,57 @@ def add_controls(parent, dark, app):
     def lab(text):
         tk.Label(parent, text=text, anchor="w", justify="left", **kw).pack(fill="x", padx=12, pady=(8, 0))
 
-    lab("Режим перевода")
-    cm = ttk.Combobox(parent, state="readonly", values=[t for _, t in MODES])
-    cm.pack(fill="x", padx=12)
+    if basic:
+        lab("Режим перевода")
+        cm = ttk.Combobox(parent, state="readonly", values=[t for _, t in MODES])
+        cm.pack(fill="x", padx=12)
 
-    def pick_mode(_=None):
-        CFG["mode"] = key_of(MODES, cm.get())
-        CFG.pop("mode_fallback_from", None)
-        save_settings()
-        app.on_mode_changed()
-    cm.bind("<<ComboboxSelected>>", pick_mode)
-    refresh.append(lambda: cm.set(label_of(MODES, CFG["mode"])))
+        def pick_mode(_=None):
+            CFG["mode"] = key_of(MODES, cm.get())
+            CFG.pop("mode_fallback_from", None)
+            save_settings()
+            app.on_mode_changed()
+        cm.bind("<<ComboboxSelected>>", pick_mode)
+        refresh.append(lambda: cm.set(label_of(MODES, CFG["mode"])))
 
-    lab("Откуда брать текст для перевода")
-    ct = ttk.Combobox(parent, state="readonly", values=[t for _, t in TEXT_SRC])
-    ct.pack(fill="x", padx=12)
+        lab("Откуда брать текст для перевода")
+        ct = ttk.Combobox(parent, state="readonly", values=[t for _, t in TEXT_SRC])
+        ct.pack(fill="x", padx=12)
 
-    def pick_text(_=None):
-        CFG["text_src"] = key_of(TEXT_SRC, ct.get())
-        save_settings()
-    ct.bind("<<ComboboxSelected>>", pick_text)
-    refresh.append(lambda: ct.set(label_of(TEXT_SRC, CFG["text_src"])))
+        def pick_text(_=None):
+            CFG["text_src"] = key_of(TEXT_SRC, ct.get())
+            save_settings()
+        ct.bind("<<ComboboxSelected>>", pick_text)
+        refresh.append(lambda: ct.set(label_of(TEXT_SRC, CFG["text_src"])))
 
-    var = tk.BooleanVar()
-    ckw = dict(selectcolor="#333", activebackground=BG, activeforeground="white", **kw) if dark else {}
+        var = tk.BooleanVar()
+        ckw = dict(selectcolor="#333", activebackground=BG, activeforeground="white", **kw) if dark else {}
 
-    def chg():
-        CFG["mute_original"] = bool(var.get())
-        save_settings()
-    tk.Checkbutton(parent, text="Заглушать оригинал на время перевода", variable=var, command=chg, anchor="w",
-                   **ckw).pack(fill="x", padx=8, pady=(8, 0))
-    refresh.append(lambda: var.set(bool(CFG["mute_original"])))
+        def chg():
+            CFG["mute_original"] = bool(var.get())
+            save_settings()
+        tk.Checkbutton(parent, text="Заглушать оригинал на время перевода", variable=var, command=chg, anchor="w",
+                       **ckw).pack(fill="x", padx=8, pady=(8, 0))
+        refresh.append(lambda: var.set(bool(CFG["mute_original"])))
 
-    lab("Субтитры")
-    cs = ttk.Combobox(parent, state="readonly", values=[t for _, t in SUBS])
-    cs.pack(fill="x", padx=12)
+        lab("Субтитры")
+        cs = ttk.Combobox(parent, state="readonly", values=[t for _, t in SUBS])
+        cs.pack(fill="x", padx=12)
 
-    def pick_subs(_=None):
-        CFG["subs"] = key_of(SUBS, cs.get())
-        save_settings()
-    cs.bind("<<ComboboxSelected>>", pick_subs)
-    refresh.append(lambda: cs.set(label_of(SUBS, CFG["subs"])))
+        def pick_subs(_=None):
+            CFG["subs"] = key_of(SUBS, cs.get())
+            save_settings()
+        cs.bind("<<ComboboxSelected>>", pick_subs)
+        refresh.append(lambda: cs.set(label_of(SUBS, CFG["subs"])))
 
-    refresh.append(add_slider(parent, dark, "Прерывистый: пауза между фразой и переводом, с", 0, 10, "pause_s"))
-    refresh.append(add_slider(parent, dark, "Прерывистый: сколько раз повторить (оригинал и перевод)", 1, 10, "repeats"))
-    refresh.append(add_slider(parent, dark, "Непрерывный: длина отрезка подгрузки вперёд, с (1–180)", 1, 180, "block_sec"))
-    refresh.append(add_slider(parent, dark, "Слушать фразу не дольше, с", 2, 15, "phrase_sec"))
-    refresh.append(add_slider(parent, dark, "Пауза конца фразы, мс", 200, 1000, "pause_ms"))
-    refresh.append(add_slider(parent, dark, "Скорость озвучки, %", 70, 150, "speed"))
-    refresh.append(add_slider(parent, dark, "Громкость перевода, %", 10, 100, "volume"))
+    if sliders:
+        refresh.append(add_slider(parent, dark, "Прерывистый: пауза между фразой и переводом, с", 0, 10, "pause_s"))
+        refresh.append(add_slider(parent, dark, "Прерывистый: сколько раз повторить (оригинал и перевод)", 1, 10, "repeats"))
+        refresh.append(add_slider(parent, dark, "Непрерывный: длина отрезка подгрузки вперёд, с (1–180)", 1, 180, "block_sec"))
+        refresh.append(add_slider(parent, dark, "Слушать фразу не дольше, с", 2, 15, "phrase_sec"))
+        refresh.append(add_slider(parent, dark, "Пауза конца фразы, мс", 200, 1000, "pause_ms"))
+        refresh.append(add_slider(parent, dark, "Скорость озвучки, %", 70, 150, "speed"))
+        refresh.append(add_slider(parent, dark, "Громкость перевода, %", 10, 100, "volume"))
     for r in refresh:
         r()
     return lambda: [r() for r in refresh]

@@ -32,38 +32,7 @@
         fill_voices()
 
         # те же настройки, что в коротком меню: режимы, субтитры, паузы, повторы, громкость
-        V.refresh_controls = add_controls(parent, False, self)
-        V.v_pause_speech = tk.BooleanVar(value=bool(CFG.get("pause_speech", False)))
-        base_refresh = V.refresh_controls
-
-        def ps_opt():
-            CFG["pause_speech"] = bool(V.v_pause_speech.get())
-            save_settings()
-        ttk.Checkbutton(parent, text="Приостанавливать видео, пока фраза не договорит (голос не перебивается)",
-                        variable=V.v_pause_speech, command=ps_opt).pack(anchor="w", padx=12)
-        Btn(parent, text="Не успевает озвучивать", command=self.show_speed_help).pack(anchor="w", padx=12, pady=2)
-        Btn(parent, text="Не успевает распознавать", command=self.show_model_help).pack(anchor="w", padx=12, pady=2)
-        V.refresh_controls = lambda: (base_refresh(), V.v_pause_speech.set(bool(CFG.get("pause_speech", False))))
-        V.v_esc = tk.BooleanVar(value=bool(CFG.get("esc_stops", True)))
-
-        def chg2():
-            CFG["esc_stops"] = bool(V.v_esc.get())
-            save_settings()
-        ttk.Checkbutton(parent, text="Esc выключает перевод (пока перевод включён, Esc не работает в других программах)",
-                        variable=V.v_esc, command=chg2).pack(anchor="w", padx=12, pady=(8, 0))
-
-        # потоки распознавания — только здесь
-        lab = ttk.Label(parent, text="")
-        lab.pack(anchor="w", padx=12, pady=(8, 0))
-
-        def upd(v):
-            CFG["threads"] = int(float(v))
-            lab.config(text="Потоки распознавания (больше — быстрее, но тяжелее): %d" % CFG["threads"])
-        sc = ttk.Scale(parent, from_=2, to=12, orient="horizontal", command=upd)
-        sc.set(int(CFG["threads"]))
-        sc.bind("<ButtonRelease-1>", lambda e: save_settings())
-        sc.pack(fill="x", padx=12)
-        upd(CFG["threads"])
+        V.refresh_controls = add_controls(parent, False, self, sliders=False)
 
         V.models_lbl = ttk.Label(parent, text="", font=("Segoe UI", 9, "bold"))
         V.models_lbl.pack(anchor="w", padx=12, pady=(10, 0))
@@ -103,6 +72,104 @@
         enable_clipboard_all(parent, self.root)
         self.views.append(V)
         return V
+
+    def open_gear(self):
+        """Окно «⚙ Настройки»: настройки браузера и настройки перевода (вынесены из главного окна)."""
+        old = getattr(self, "gear_win", None)
+        try:
+            if old is not None and old.winfo_exists():
+                old.deiconify()
+                old.lift()
+                old.focus_force()
+                return
+        except Exception:
+            pass
+        w = tk.Toplevel(self.root)
+        self.gear_win = w
+        w.title("Video Translation — настройки")
+        w.geometry("560x640")
+        w.minsize(420, 360)
+        try:
+            w.attributes("-topmost", True)
+        except Exception:
+            pass
+        G = SettingsView()
+
+        def on_close():
+            G.dead = True
+            try:
+                self.views.remove(G)
+            except ValueError:
+                pass
+            self.gear_win = None
+            w.destroy()
+        w.protocol("WM_DELETE_WINDOW", on_close)
+        outer, parent, canvas = make_scroll(w)
+        outer.pack(side="top", fill="both", expand=True)
+        Btn(w, kind="green", text="Готово", command=on_close).pack(side="bottom", pady=6)
+
+        # ---------------- настройки браузера
+        ttk.Label(parent, text="Настройки браузера", font=("Segoe UI", 11, "bold")).pack(anchor="w", padx=12, pady=(10, 2))
+        G.v_br_auto = tk.BooleanVar(value=bool(CFG.get("br_auto", True)))
+        G.v_bar = tk.BooleanVar(value=bool(CFG.get("br_bar2", False)))
+        G.v_br_rem = tk.BooleanVar(value=bool(CFG.get("br_remember", True)))
+        G.v_br_ask = tk.BooleanVar(value=bool(CFG.get("br_ask_dir", True)))
+        G.v_br_ads = tk.BooleanVar(value=bool(CFG.get("br_adblock", True)))
+        G.v_br_adv = tk.BooleanVar(value=bool(CFG.get("br_adv", True)))
+
+        def br_opts():
+            CFG["br_auto"] = bool(G.v_br_auto.get())
+            CFG["br_bar2"] = bool(G.v_bar.get())
+            CFG["br_remember"] = bool(G.v_br_rem.get())
+            CFG["br_ask_dir"] = bool(G.v_br_ask.get())
+            CFG["br_adblock"] = bool(G.v_br_ads.get())
+            CFG["br_adv"] = bool(G.v_br_adv.get())
+            save_settings()
+        for var, text in (
+                (G.v_br_auto, "Включать перевод видео сам, когда в браузере заиграло видео"),
+                (G.v_bar, "Панель Video Translation над браузером: ◀ ▶ ⟳ адресная строка, ★ закладки, новая вкладка"),
+                (G.v_br_rem, "Запоминать входы в аккаунты, закладки и историю (свой профиль)"),
+                (G.v_br_ask, "При скачивании спрашивать, куда сохранить файл"),
+                (G.v_br_ads, "Блокировать рекламу и всплывающие окна (списки фильтров как у AdBlock; реклама в видео не переводится)"),
+                (G.v_br_adv, "Расширенные правила uBlock: скриптлеты, фильтры по тексту, заглушки вместо рекламных скриптов "
+                             "(отключите, если какой-то сайт работает неправильно)")):
+            ttk.Checkbutton(parent, text=text, variable=var, command=br_opts).pack(anchor="w", padx=12, pady=1)
+        Btn(parent, text="Обновить фильтры блокировки", command=lambda: threading.Thread(
+            target=lambda: ADBLOCK.load(True), daemon=True).start()).pack(anchor="w", padx=12, pady=(4, 2))
+
+        # ---------------- настройки перевода
+        ttk.Label(parent, text="Настройки перевода", font=("Segoe UI", 11, "bold")).pack(anchor="w", padx=12, pady=(14, 2))
+        G.refresh_controls = add_controls(parent, False, self, basic=False, sliders=True)
+        G.v_pause_speech = tk.BooleanVar(value=bool(CFG.get("pause_speech", False)))
+
+        def ps_opt():
+            CFG["pause_speech"] = bool(G.v_pause_speech.get())
+            save_settings()
+        ttk.Checkbutton(parent, text="Приостанавливать видео, пока фраза не договорит (голос не перебивается)",
+                        variable=G.v_pause_speech, command=ps_opt).pack(anchor="w", padx=12, pady=(6, 0))
+        Btn(parent, text="Не успевает озвучивать", command=self.show_speed_help).pack(anchor="w", padx=12, pady=2)
+        Btn(parent, text="Не успевает распознавать", command=self.show_model_help).pack(anchor="w", padx=12, pady=2)
+        G.v_esc = tk.BooleanVar(value=bool(CFG.get("esc_stops", True)))
+
+        def esc_opt():
+            CFG["esc_stops"] = bool(G.v_esc.get())
+            save_settings()
+        ttk.Checkbutton(parent, text="Esc выключает перевод (пока перевод включён, Esc не работает в других программах)",
+                        variable=G.v_esc, command=esc_opt).pack(anchor="w", padx=12, pady=(8, 0))
+        lab = ttk.Label(parent, text="")
+        lab.pack(anchor="w", padx=12, pady=(8, 0))
+
+        def upd(v):
+            CFG["threads"] = int(float(v))
+            lab.config(text="Потоки распознавания (больше — быстрее, но тяжелее): %d" % CFG["threads"])
+        sc = ttk.Scale(parent, from_=2, to=12, orient="horizontal", command=upd)
+        sc.set(int(CFG["threads"]))
+        sc.bind("<ButtonRelease-1>", lambda e: save_settings())
+        sc.pack(fill="x", padx=12, pady=(0, 10))
+        upd(CFG["threads"])
+        G.refresh_controls = (lambda base=G.refresh_controls: (base(), G.v_pause_speech.set(bool(CFG.get("pause_speech", False)))))
+        enable_clipboard_all(parent, self.root)
+        self.views.append(G)
 
     def ensure_voice_async(self):
         """Выбран нейроголос, а файлов нет: скачиваем его в фоне (прогресс на полосе загрузки)."""

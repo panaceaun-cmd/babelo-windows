@@ -2000,23 +2000,19 @@ class App:
         fb.pack(fill="x", padx=10, pady=(8, 2))
         Btn(fb, kind="green", text="Открыть видео/аудио файл (проигрыватель с непрерывным переводом)", command=self.pick_file).pack(side="left", padx=2)
         Btn(fb, kind="blue", text="Открыть ссылку…", command=self.pick_url).pack(side="left", padx=2)
+        Btn(fb, kind="navy", text="⚙ Настройки", command=self.open_gear).pack(side="left", padx=2)
         fb2 = ttk.Frame(parent)
         fb2.pack(fill="x", padx=10, pady=(2, 2))
         Btn(fb2, kind="red", text="Выключить перевод (Esc)", command=self.stop).pack(side="left", padx=2)
         Btn(fb2, kind="orange", text="Перезапустить программу (двойное F10)", command=self.restart_program).pack(side="left", padx=2)
 
-        ttk.Label(parent, text="F10 в обычном браузере (Chrome, Edge…): видео встаёт на паузу, ссылка копируется и открывается во встроенном окне Video Translation, "
-                               "перевод включается в выбранном режиме. F10 в окне Video Translation — окно настроек.", wraplength=480, justify="left").pack(anchor="w", padx=12, pady=(8, 0))
-
         # --- запуск и ярлыки
         ttk.Label(parent, text="Запуск и значок", font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=12, pady=(10, 0))
         V.v_autostart = tk.BooleanVar(value=bool(CFG.get("autostart", True)))
-        V.v_bar = tk.BooleanVar(value=bool(CFG.get("br_bar2", False)))
 
         def os_opts():
             if bool(V.v_autostart.get()) != bool(CFG.get("autostart", True)):
                 self.toggle_autostart()
-            CFG["br_bar2"] = bool(V.v_bar.get())
             save_settings()
         ttk.Checkbutton(parent, text="Запускать вместе с Windows (сразу в значок возле часов)", variable=V.v_autostart,
                         command=os_opts).pack(anchor="w", padx=12)
@@ -2058,38 +2054,6 @@ class App:
             cb.bind("<<ComboboxSelected>>", pick)
         br_combo("Окно браузера (применяется при следующем открытии):", BR_MODES, "br_mode")
         br_combo("Какой браузер использовать:", BR_WHICH, "br_which")
-        V.v_br_auto = tk.BooleanVar(value=bool(CFG.get("br_auto", True)))
-        V.v_br_rem = tk.BooleanVar(value=bool(CFG.get("br_remember", True)))
-        V.v_br_ask = tk.BooleanVar(value=bool(CFG.get("br_ask_dir", True)))
-        V.v_br_ads = tk.BooleanVar(value=bool(CFG.get("br_adblock", True)))
-        V.v_br_adv = tk.BooleanVar(value=bool(CFG.get("br_adv", True)))
-
-        def br_opts():
-            CFG["br_auto"] = bool(V.v_br_auto.get())
-            CFG["br_remember"] = bool(V.v_br_rem.get())
-            CFG["br_ask_dir"] = bool(V.v_br_ask.get())
-            CFG["br_adblock"] = bool(V.v_br_ads.get())
-            CFG["br_adv"] = bool(V.v_br_adv.get())
-            save_settings()
-        ttk.Checkbutton(parent, text="Включать перевод видео сам, когда в браузере заиграло видео", variable=V.v_br_auto,
-                        command=br_opts).pack(anchor="w", padx=12)
-        ttk.Checkbutton(parent, text="Панель Video Translation над браузером: ◀ ▶ ⟳ адресная строка, ★ закладки, новая вкладка", variable=V.v_bar,
-                        command=os_opts).pack(anchor="w", padx=12)
-        ttk.Checkbutton(parent, text="Запоминать входы в аккаунты, закладки и историю (свой профиль)", variable=V.v_br_rem,
-                        command=br_opts).pack(anchor="w", padx=12)
-        ttk.Checkbutton(parent, text="При скачивании спрашивать, куда сохранить файл", variable=V.v_br_ask,
-                        command=br_opts).pack(anchor="w", padx=12)
-        ttk.Checkbutton(parent, text="Блокировать рекламу и всплывающие окна (списки фильтров как у AdBlock; реклама в видео не переводится)",
-                        variable=V.v_br_ads, command=br_opts).pack(anchor="w", padx=12)
-        ttk.Checkbutton(parent, text="Расширенные правила uBlock: скриптлеты, фильтры по тексту, заглушки вместо рекламных скриптов "
-                                     "(отключите, если какой-то сайт работает неправильно)",
-                        variable=V.v_br_adv, command=br_opts).pack(anchor="w", padx=12)
-        rowa = ttk.Frame(parent)
-        rowa.pack(fill="x", padx=12, pady=(0, 3))
-        V.ad_info = ttk.Label(rowa, text=ADBLOCK.info, wraplength=330, justify="left")
-        V.ad_info.pack(side="left", fill="x", expand=True)
-        Btn(rowa, text="Обновить фильтры", command=lambda: threading.Thread(target=lambda: ADBLOCK.load(True),
-                                                                                    daemon=True).start()).pack(side="left", padx=(4, 0))
         ttk.Label(parent, text="Папка для скачанных файлов по умолчанию (пусто — «Загрузки»):").pack(anchor="w", padx=12)
         rowd = ttk.Frame(parent)
         rowd.pack(fill="x", padx=12, pady=(0, 3))
@@ -2120,12 +2084,6 @@ class App:
             save_settings()
         V.br_home.bind("<FocusOut>", br_home_save)
         V.br_home.bind("<Return>", br_home_save)
-        ttk.Label(parent, text="Перевод страницы — как в Chrome: значок перевода в адресной строке или правая кнопка → «Перевести». "
-                               "Любой язык выбирается в панели перевода (меню ⋮). Закладки: звёздочка в адресной строке или Ctrl+D. "
-                               "Свои правила — файл %LOCALAPPDATA%\\Babelo\\adblock-user.txt (синтаксис AdBlock, например ||site.com^), "
-                               "сайты без блокировки — adblock-allow.txt, свои домены — adblock-extra.txt. "
-                               "Подгрузка видео вперёд — ползунок «Непрерывный: длина отрезка подгрузки» ниже.",
-                  wraplength=480, justify="left").pack(anchor="w", padx=12, pady=(0, 6))
         f = ttk.Frame(parent)
         f.pack(fill="x", padx=10, pady=4)
         names = [LANGS[c][0] for c in LANGS]
