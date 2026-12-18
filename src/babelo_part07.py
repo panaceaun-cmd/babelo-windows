@@ -87,12 +87,54 @@
             outer.gear_frame = None
             w.destroy()
             outer.pack(side="top", fill="both", expand=True)
+            apply_theme(self.root)
         top = ttk.Frame(w)
         top.pack(side="top", fill="x", padx=8, pady=(6, 0))
         Btn(top, kind="green", text="◀ Назад", command=on_close).pack(side="left")
         ttk.Label(top, text="Настройки", font=("Segoe UI", 12, "bold")).pack(side="left", padx=12)
         outer2, parent, canvas = make_scroll(w)
         outer2.pack(side="top", fill="both", expand=True)
+
+        # ---------------- оформление: стиль цвета, тёмный режим, сброс
+        ttk.Label(parent, text="Оформление", font=("Segoe UI", 11, "bold")).pack(anchor="w", padx=12, pady=(10, 2))
+        ttk.Label(parent, text="Стиль цвета:").pack(anchor="w", padx=12)
+        cb_theme = ttk.Combobox(parent, state="readonly", values=[t for _, t in THEME_LIST])
+        cb_theme.set(label_of(THEME_LIST, CFG.get("theme", "ocean")))
+        cb_theme.pack(fill="x", padx=12, pady=(0, 3))
+        G.v_dark = tk.BooleanVar(value=bool(CFG.get("dark", True)))
+
+        def theme_pick(_=None):
+            CFG["theme"] = key_of(THEME_LIST, cb_theme.get())
+            CFG["dark"] = bool(G.v_dark.get())
+            save_settings()
+            apply_theme(self.root)
+        cb_theme.bind("<<ComboboxSelected>>", theme_pick)
+        ttk.Checkbutton(parent, text="Тёмный режим", variable=G.v_dark, command=theme_pick).pack(anchor="w", padx=12, pady=1)
+
+        def theme_reset():
+            CFG["theme"], CFG["dark"] = "ocean", True
+            G.v_dark.set(True)
+            cb_theme.set(label_of(THEME_LIST, "ocean"))
+            save_settings()
+            apply_theme(self.root)
+
+        def all_reset():
+            if not messagebox.askyesno("Video Translation", "Вернуть все настройки перевода и браузера к значениям по умолчанию?\n"
+                                       "(Язык, голос и скачанные модели не меняются.)", parent=self.root):
+                return
+            for k in ("pause_s", "repeats", "block_sec", "phrase_sec", "pause_ms", "speed", "volume", "sub_size", "threads",
+                      "pause_speech", "speed_hint", "esc_stops", "br_auto", "br_bar2", "br_remember", "br_ask_dir",
+                      "br_adblock", "br_adv", "theme", "dark"):
+                if k in DEFAULTS:
+                    CFG[k] = DEFAULTS[k]
+            save_settings()
+            on_close()
+            apply_theme(self.root)
+            self.open_gear(outer)
+        rr = Flow(parent)
+        rr.pack(fill="x", padx=10, pady=(4, 2))
+        Btn(rr, kind="orange", text="Сбросить оформление по умолчанию", command=theme_reset).pack(side="left", padx=2)
+        Btn(rr, kind="red", text="Сбросить все настройки по умолчанию", command=all_reset).pack(side="left", padx=2)
 
         # ---------------- настройки браузера
         ttk.Label(parent, text="Настройки браузера", font=("Segoe UI", 11, "bold")).pack(anchor="w", padx=12, pady=(10, 2))
@@ -156,6 +198,7 @@
         G.refresh_controls = (lambda base=G.refresh_controls: (base(), G.v_pause_speech.set(bool(CFG.get("pause_speech", False)))))
         enable_clipboard_all(parent, self.root)
         self.views.append(G)
+        apply_theme(self.root)
 
     def ensure_voice_async(self):
         """Выбран нейроголос, а файлов нет: скачиваем его в фоне (прогресс на полосе загрузки)."""

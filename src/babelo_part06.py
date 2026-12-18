@@ -1255,6 +1255,81 @@ class BannerBar(tk.Label):
             log("баннер: %s" % e)
 
 
+# ---------------------------------------------------------------- цвета и стили окна (по оттенкам баннера)
+THEMES = {   # ключ: (название, тёмный: фон, панель, поле, акцент; светлый: фон, панель, поле, акцент)
+    "ocean":    ("Океан (как баннер)", ("#0a1236", "#121c52", "#1c2a78", "#ffd400"), ("#e9efff", "#d6e1ff", "#ffffff", "#1f4fd8")),
+    "violet":   ("Фиолетовый",         ("#180c36", "#25134f", "#34207a", "#ffd400"), ("#f1eaff", "#e0d4ff", "#ffffff", "#6a2fd0")),
+    "emerald":  ("Изумрудный",         ("#07241a", "#0d3626", "#15513a", "#ffd400"), ("#e8f8ef", "#cfeedc", "#ffffff", "#117a46")),
+    "crimson":  ("Красный (PANACEA)",  ("#2a0a10", "#3c1018", "#5a1822", "#ffd400"), ("#fdeceb", "#f6d3d0", "#ffffff", "#b3121f")),
+    "sunset":   ("Закат",              ("#2b1707", "#3d2209", "#5a3510", "#ffd400"), ("#fff3e4", "#fbe0bb", "#ffffff", "#c25a00")),
+    "graphite": ("Графит",             ("#16181d", "#21242b", "#2e323b", "#ffd400"), ("#f0f1f3", "#dfe1e5", "#ffffff", "#2b57c9")),
+}
+THEME_LIST = [(k, v[0]) for k, v in THEMES.items()]
+
+def theme_palette():
+    dark = bool(CFG.get("dark", True))
+    t = THEMES.get(CFG.get("theme", "ocean"), THEMES["ocean"])
+    bg, panel, field, accent = t[1] if dark else t[2]
+    return {"dark": dark, "bg": bg, "panel": panel, "field": field, "accent": accent,
+            "fg": "#f4f7ff" if dark else "#101828", "dim": "#b9c6ee" if dark else "#3a4660"}
+
+def _theme_walk(w, pal):
+    for c in w.winfo_children():
+        try:
+            cls = c.winfo_class()
+            if cls == "Toplevel":
+                continue                                            # субтитры, подсказки, плашка — свои цвета
+            if isinstance(c, BannerBar):
+                continue
+            if isinstance(c, Btn):
+                c.config(bg=pal["bg"])
+            elif cls in ("Frame", "Canvas"):
+                c.config(bg=pal["bg"])
+            elif cls == "Label":
+                c.config(bg=pal["bg"], fg=pal["fg"])
+            elif cls == "Scale":
+                c.config(bg=pal["bg"], fg=pal["fg"], troughcolor=pal["panel"], activebackground=pal["accent"], highlightthickness=0)
+            elif cls in ("Checkbutton", "Radiobutton"):
+                c.config(bg=pal["bg"], fg=pal["fg"], selectcolor=pal["field"], activebackground=pal["bg"], activeforeground=pal["fg"])
+        except Exception:
+            pass
+        _theme_walk(c, pal)
+
+def apply_theme(root):
+    """Цвета всего окна: фон, текст, поля, списки, ползунки. Вызывается при запуске и при любом изменении оформления."""
+    pal = theme_palette()
+    bg, panel, field, accent, fg = pal["bg"], pal["panel"], pal["field"], pal["accent"], pal["fg"]
+
+    def S(fn, *args, **kw):                                     # одна неудачная настройка не ломает остальные
+        try:
+            fn(*args, **kw)
+        except Exception as e:
+            log("оформление: %s" % e)
+    st = ttk.Style(root)
+    S(st.theme_use, "clam")
+    S(st.configure, ".", background=bg, foreground=fg, bordercolor=panel, lightcolor=panel, darkcolor=panel, focuscolor=bg)
+    S(st.configure, "TFrame", background=bg)
+    S(st.configure, "TLabel", background=bg, foreground=fg)
+    S(st.configure, "TCheckbutton", background=bg, foreground=fg, indicatorbackground=field, indicatorforeground=accent)
+    S(st.map, "TCheckbutton", background=[("active", bg)], foreground=[("active", fg)],
+      indicatorbackground=[("selected", accent), ("!selected", field)])
+    S(st.configure, "TEntry", fieldbackground=field, foreground=fg, insertcolor=fg)
+    S(st.configure, "TCombobox", fieldbackground=field, background=panel, foreground=fg, arrowcolor=fg,
+      selectbackground=field, selectforeground=fg, insertcolor=fg)
+    S(st.map, "TCombobox", fieldbackground=[("readonly", field)], foreground=[("readonly", fg)],
+      selectbackground=[("readonly", field)], selectforeground=[("readonly", fg)])
+    S(st.configure, "TScrollbar", background=panel, troughcolor=bg, arrowcolor=fg, bordercolor=bg)
+    S(st.configure, "TScale", background=bg, troughcolor=panel)
+    S(st.configure, "TProgressbar", background=accent, troughcolor=panel, bordercolor=panel)
+    S(st.configure, "TButton", background=panel, foreground=fg)
+    for opt, val in (("*TCombobox*Listbox.background", field), ("*TCombobox*Listbox.foreground", fg),
+                     ("*TCombobox*Listbox.selectBackground", accent), ("*TCombobox*Listbox.selectForeground", "#000000"),
+                     ("*Frame.background", bg), ("*Label.background", bg), ("*Label.foreground", fg)):
+        S(root.option_add, opt, val)
+    S(root.configure, bg=bg)
+    S(_theme_walk, root, pal)
+
+
 class Flow(ttk.Frame):
     """Ряд кнопок, который переносится на следующую строку, если окно стало уже: кнопки всегда видны целиком."""
     def __init__(self, parent):
@@ -1356,7 +1431,9 @@ class App:
         self.dl_thread = None
         self.pending_update = None
         self.refresh_controls = lambda: None
+        apply_theme(self.root)
         self._build_main()
+        apply_theme(self.root)
         self.refresh_models_state()
         self.root.after(1000, self._tick)
         self.root.after(4000, lambda: self.check_updates(True))
