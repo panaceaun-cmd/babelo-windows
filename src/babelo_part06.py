@@ -1249,7 +1249,26 @@ class BannerBar(tk.Label):
             from PIL import Image, ImageTk
             self._bw = width
             h = max(40, int(self._src.height * width / self._src.width))
-            self._ph = ImageTk.PhotoImage(self._src.resize((width, h), Image.LANCZOS))
+            im = self._src.resize((width, h), Image.LANCZOS)
+            cap = 130                                              # баннер не выше 130 пикселей: остальное место — кнопкам и настройкам
+            if h > cap:
+                nw = int(self._src.width * cap / self._src.height)
+                small = self._src.resize((nw, cap), Image.LANCZOS)
+                im = Image.new("RGB", (width, cap))
+                pl = (width - nw) // 2
+                if pl > 0:                                         # по краям — продолжение крайних столбцов, плавно уходящее в тёмный фон
+                    import numpy as _np
+                    dark = _np.array([5, 5, 21], dtype=_np.float32)
+
+                    def pad(col, w_, left):
+                        a = _np.asarray(small.crop(col).resize((w_, cap)), dtype=_np.float32)
+                        k = _np.linspace(0.0, 0.92, w_, dtype=_np.float32)         # 0 у картинки … почти фон у края окна
+                        k = (k[::-1] if left else k)[None, :, None] * (-1) + 1.0
+                        return Image.fromarray((a * k + dark * (1.0 - k)).clip(0, 255).astype("uint8"))
+                    im.paste(pad((0, 0, 1, cap), pl, True), (0, 0))
+                    im.paste(pad((nw - 1, 0, nw, cap), width - nw - pl, False), (pl + nw, 0))
+                im.paste(small, (max(pl, 0), 0))
+            self._ph = ImageTk.PhotoImage(im)
             self.config(image=self._ph)
         except Exception as e:
             log("баннер: %s" % e)
@@ -2096,22 +2115,24 @@ class App:
         Btn(top, kind="navy", text="Полное закрытие программы", command=self.full_close).pack(side="right", padx=4)
         self.status.pack(side="left", fill="x", expand=True)
         top.bind("<Configure>", lambda e: self.status.config(wraplength=max(120, e.width - 260)))
+        self.head_btns = tk.Frame(r)                               # главные кнопки — всегда на виду, не уходят в прокрутку
+        self.head_btns.pack(side="top", fill="x")
         ttk.Label(r, text="F10: включить · ещё раз: показать/убрать окно · Esc: выключить · два раза подряд: перезапуск программы").pack(side="bottom", pady=3)
-        self.logbox = tk.Text(r, height=7, state="disabled", bg="#111", fg="#ddd", font=("Consolas", 9))
+        self.logbox = tk.Text(r, height=5, state="disabled", bg="#111", fg="#ddd", font=("Consolas", 9))
         self.logbox.pack(side="bottom", fill="x", padx=10, pady=4)
         outer, inner, canvas = make_scroll(r)
         outer.pack(side="top", fill="both", expand=True)
-        self.main_view = self.build_settings(inner, False)
+        self.main_view = self.build_settings(inner, False, header=self.head_btns)
 
-    def build_settings(self, parent, dark=False):
+    def build_settings(self, parent, dark=False, header=None):
         """ВСЕ настройки программы. Одно и то же строится в главном окне и в меню по F10 — меню единое."""
         V = SettingsView()
-        fb = Flow(parent)
-        fb.pack(fill="x", padx=10, pady=(8, 2))
+        fb = Flow(header or parent)
+        fb.pack(fill="x", padx=10, pady=(4, 2))
         Btn(fb, kind="green", text="Открыть видео/аудио файл (проигрыватель с непрерывным переводом)", command=self.pick_file).pack(side="left", padx=2)
         Btn(fb, kind="blue", text="Открыть ссылку…", command=self.pick_url).pack(side="left", padx=2)
         Btn(fb, kind="navy", text="⚙ Настройки", command=lambda: self.open_gear(parent.master.master)).pack(side="left", padx=2)
-        fb2 = Flow(parent)
+        fb2 = Flow(header or parent)
         fb2.pack(fill="x", padx=10, pady=(2, 2))
         Btn(fb2, kind="red", text="Выключить перевод (Esc)", command=self.stop).pack(side="left", padx=2)
         Btn(fb2, kind="orange", text="Перезапустить программу (двойное F10)", command=self.restart_program).pack(side="left", padx=2)
