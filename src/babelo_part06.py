@@ -1362,21 +1362,25 @@ class Flow(ttk.Frame):
             self.after_idle(self.reflow)
 
     def reflow(self):
+        """Расставляет кнопки по строкам через place(): у grid ширина столбца общая для всех строк, и кнопки уезжали за край."""
         try:
+            width = self.winfo_width()
+            if width <= 20:
+                return                                              # окно ещё не показано: расставим, когда получит размер
             kids = self.winfo_children()
-            width = max(self.winfo_width(), 1)
             for k in kids:
                 k.pack_forget()
                 k.grid_forget()
-            x = row = col = 0
+            x = y = row_h = 0
             for k in kids:
-                rw = k.winfo_reqwidth() + 6
-                if col > 0 and x + rw > width:
-                    row += 1
-                    col = x = 0
-                k.grid(row=row, column=col, padx=2, pady=2, sticky="w")
+                rw, rh = k.winfo_reqwidth() + 4, k.winfo_reqheight() + 4
+                if x > 0 and x + rw > width:
+                    y += row_h
+                    x = row_h = 0
+                k.place(x=x + 2, y=y + 2)
                 x += rw
-                col += 1
+                row_h = max(row_h, rh)
+            self.configure(height=y + row_h)
         except tk.TclError:
             pass
 
