@@ -1329,7 +1329,6 @@ class App:
         self.root.after(1000, self._tick)
         self.root.after(4000, lambda: self.check_updates(True))
         self.root.after(6 * 3600 * 1000, self._auto_update_tick)      # тихая проверка обновлений при запуске
-        self.root.after(9000, self._maybe_prompt_ext)
         self.root.after(1500, self._bridge_watch)
         self.root.after(6000, self._local_scan)
         if os.environ.get("BABELO_OVERLAY") == "1":
@@ -1761,7 +1760,7 @@ class App:
             threading.Thread(target=self._find_captions, args=(want,), daemon=True).start()
             return
         if want == "captions":
-            self.set_status("Для перевода по субтитрам нужно расширение Video Translation в браузере (кнопка «Установить расширение»).")
+            self.set_status("Для перевода по субтитрам работает во встроенном окне Video Translation: откройте видео в нём (F10 на странице видео в обычном браузере откроет его там).")
             return
         self.start_engine()
 
@@ -2001,7 +2000,6 @@ class App:
         fb.pack(fill="x", padx=10, pady=(8, 2))
         Btn(fb, kind="green", text="Открыть видео/аудио файл (проигрыватель с непрерывным переводом)", command=self.pick_file).pack(side="left", padx=2)
         Btn(fb, kind="blue", text="Открыть ссылку…", command=self.pick_url).pack(side="left", padx=2)
-        Btn(fb, kind="purple", text="Установить расширение для браузера", command=self.install_extension).pack(side="left", padx=2)
         fb2 = ttk.Frame(parent)
         fb2.pack(fill="x", padx=10, pady=(2, 2))
         Btn(fb2, kind="red", text="Выключить перевод (Esc)", command=self.stop).pack(side="left", padx=2)
