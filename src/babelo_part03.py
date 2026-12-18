@@ -9,7 +9,7 @@
 
     def _leave(self, lbl):
         try:
-            lbl.config(bg="black")
+            lbl.config(bg="#ffd400" if lbl is self.k_cur else "black")
         except tk.TclError:
             pass
         if self.cur is lbl:
@@ -55,6 +55,7 @@
         if self.job:
             self.root.after_cancel(self.job)
             self.job = None
+        self._kar_stop()
         self.cur = None
         self._hide_tip()
         if self.win is not None:

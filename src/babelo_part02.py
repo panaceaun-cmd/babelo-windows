@@ -1096,6 +1096,7 @@ def add_controls(parent, dark, app, basic=True, sliders=True):
         refresh.append(add_slider(parent, dark, "Слушать фразу не дольше, с", 2, 15, "phrase_sec"))
         refresh.append(add_slider(parent, dark, "Пауза конца фразы, мс", 200, 1000, "pause_ms"))
         refresh.append(add_slider(parent, dark, "Скорость озвучки, %", 70, 150, "speed"))
+        refresh.append(add_slider(parent, dark, "Размер шрифта субтитров программы", 12, 60, "sub_size"))
         refresh.append(add_slider(parent, dark, "Громкость перевода, %", 10, 100, "volume"))
     for r in refresh:
         r()
@@ -1184,6 +1185,17 @@ class Subtitles:
         self.tip_lbl = None
         self.cur = None
         self.job = None
+        self.wl = []                       # слова озвучиваемой строки: (метка, вес) — для подсветки читаемого слова
+        self.kjob = None
+        self.k_t0 = 0.0
+        self.k_dur = 1.0
+        self.k_cur = None
+
+    def _size(self, delta=0):
+        try:
+            return max(10, int(CFG.get("sub_size", 22)) + delta)
+        except Exception:
+            return 22
 
     def _ensure(self):
         if self.win is not None:
@@ -1191,7 +1203,7 @@ class Subtitles:
         w = tk.Toplevel(self.root)
         w.overrideredirect(True)
         w.attributes("-topmost", True)
-        w.attributes("-alpha", 0.97)
+        w.attributes("-alpha", 1.0)                                  # фон сплошной чёрный, не просвечивает
         w.configure(bg="black")
         self.holder = tk.Frame(w, bg="black")
         self.holder.pack(padx=28, pady=12)
@@ -1205,8 +1217,52 @@ class Subtitles:
             self.root.after_cancel(self.job)
             self.job = None
         self._hide_tip()
+        self._kar_stop()
+        self.wl = []
+        self.k_cur = None
         for c in self.holder.winfo_children():
             c.destroy()
+
+    def _kar_stop(self):
+        if self.kjob:
+            try:
+                self.root.after_cancel(self.kjob)
+            except Exception:
+                pass
+            self.kjob = None
+
+    def _kar_start(self, text):
+        """Подсветка слова, которое сейчас озвучивается: по времени, по длине слов и скорости озвучки."""
+        if not self.wl:
+            return
+        cps = max(5.0, 14.0 * int(CFG.get("speed", 100)) / 100.0)          # знаков в секунду
+        self.k_dur = max(0.8, len(text) / cps)
+        self.k_t0 = time.time()
+        self._kar_stop()
+        self._kar_tick()
+
+    def _kar_tick(self):
+        self.kjob = None
+        if not self.wl or self.win is None:
+            return
+        total = float(sum(w for _, w in self.wl)) or 1.0
+        target = min(1.0, (time.time() - self.k_t0) / self.k_dur) * total
+        acc, idx = 0.0, len(self.wl) - 1
+        for i, (_, w) in enumerate(self.wl):
+            acc += w
+            if acc >= target:
+                idx = i
+                break
+        lbl = self.wl[idx][0]
+        if lbl is not self.k_cur:
+            try:
+                if self.k_cur is not None:
+                    self.k_cur.config(bg="black", fg="white")
+                lbl.config(bg="#ffd400", fg="black")
+            except tk.TclError:
+                return
+            self.k_cur = lbl
+        self.kjob = self.root.after(60, self._kar_tick)
 
     def _place(self, hover):
         exstyle(self.win, not hover)
@@ -1220,7 +1276,7 @@ class Subtitles:
     def show(self, text):
         self._begin()
         sw = self.win.winfo_screenwidth()
-        tk.Label(self.holder, text=text, fg="white", bg="black", font=("Segoe UI", 22, "bold"),
+        tk.Label(self.holder, text=text, fg="white", bg="black", font=("Segoe UI", self._size(), "bold"),
                  wraplength=int(sw * 0.8), justify="center").pack()
         self._place(False)
 
@@ -1240,17 +1296,18 @@ class Subtitles:
             if ln == "orig":
                 two = len(lines) > 1
                 tk.Label(self.holder, text=sub["orig"], fg="#dddddd" if two else "white", bg="black",
-                         font=("Segoe UI", 18 if two else 22, "bold"), wraplength=maxw, justify="center").pack()
+                         font=("Segoe UI", self._size(-4 if two else 0), "bold"), wraplength=maxw, justify="center").pack()
             elif sub.get("pairs"):
                 self._flow(sub, maxw)
                 hover = True
             else:
-                tk.Label(self.holder, text=sub["tr"], fg="white", bg="black", font=("Segoe UI", 22, "bold"),
-                         wraplength=maxw, justify="center").pack()
+                self._flow({"pairs": [(w, "") for w in str(sub["tr"]).split()], "tr": sub["tr"]}, maxw, hover=False)
         self._place(hover)
+        if kind != "orig" and self.wl:
+            self._kar_start(" ".join(w for w, _ in (sub.get("pairs") or [(x, "") for x in str(sub["tr"]).split()])))
 
-    def _flow(self, sub, maxw):
-        font = ("Segoe UI", 22, "bold")
+    def _flow(self, sub, maxw, hover=True):
+        font = ("Segoe UI", self._size(), "bold")
         f = tkfont.Font(font=font)
         line, used = None, 0
         for tw, ow in sub["pairs"]:
@@ -1261,8 +1318,10 @@ class Subtitles:
                 used = 0
             lbl = tk.Label(line, text=tw + " ", font=font, fg="white", bg="black", padx=0, pady=2)
             lbl.pack(side="left")
-            lbl.bind("<Enter>", lambda e, l=lbl, o=ow, t=tw: self._enter(l, o, t, sub))
-            lbl.bind("<Leave>", lambda e, l=lbl: self._leave(l))
+            self.wl.append((lbl, len(tw) + 2))
+            if hover:
+                lbl.bind("<Enter>", lambda e, l=lbl, o=ow, t=tw: self._enter(l, o, t, sub))
+                lbl.bind("<Leave>", lambda e, l=lbl: self._leave(l))
             used += w
 
     def _enter(self, lbl, ow, tw, sub):
