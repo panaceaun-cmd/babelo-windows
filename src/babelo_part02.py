@@ -7,7 +7,7 @@
         return (dict(a[0]), a[1]) if a else ({}, 0.0)
 
     def external_tabs(self):
-        """Вкладки обычных браузеров пользователя (расширение Babelo установлено в них): играющие первыми."""
+        """Вкладки обычных браузеров пользователя (расширение Video Translation установлено в них): играющие первыми."""
         with self.lock:
             now = time.time()
             ks = [k for k, v in self.tabs.items() if not k.startswith("bi-") and now - v["t"] < 3.0]
@@ -484,7 +484,7 @@ class Engine:
         com_init()
         tts = Tts()
         try:
-            self.app.ui(self.app.subs.show, "Babelo: загрузка моделей…")
+            self.app.ui(self.app.subs.show, "Video Translation: загрузка моделей…")
             HUB.load(CFG["whisper"], int(CFG["threads"]))
             self.app.ui(self.app.subs.hide)
         except Exception as e:
@@ -585,7 +585,7 @@ class Engine:
         if not ok:
             media.seek_broken = True
             log("перемотка не сработала (источник: %s)" % media.src)
-            self.notice("Перемотка видео не сработала. Установите расширение Babelo в браузер или откройте видео в проигрывателе Babelo.")
+            self.notice("Перемотка видео не сработала. Установите расширение Video Translation в браузер или откройте видео в проигрывателе Video Translation.")
         return ok
 
     def fragment(self, start, end, say, tts, mute_others):
@@ -660,8 +660,8 @@ class Engine:
             seek_ok = (media.can_seek() and not media.seek_broken and ph.start is not None and ph.end is not None
                        and ph.end > ph.start)
             if not seek_ok:
-                self.notice("Нельзя перемотать видео назад (плеер: %s). Перевод звучит на паузе. Установите расширение Babelo "
-                            "в браузер или откройте файл в проигрывателе Babelo." % ("расширение" if media.src == "ext" else "Windows"))
+                self.notice("Нельзя перемотать видео назад (плеер: %s). Перевод звучит на паузе. Установите расширение Video Translation "
+                            "в браузер или откройте файл в проигрывателе Video Translation." % ("расширение" if media.src == "ext" else "Windows"))
             mp3 = tts.prefile(speak, target, int(CFG["speed"]))
             for i in range(n):
                 if self.halt.is_set():
@@ -780,8 +780,8 @@ class Engine:
         media = app.media
         st = media.info()
         if st is None or not st["seek"]:
-            app.ui(app.subs.flash, "Непрерывный режим: нужен плеер с перемоткой. Установите расширение Babelo в Chrome или Edge "
-                                   "(YouTube и другие сайты) либо откройте файл в проигрывателе Babelo. Включён прерывистый режим.", 8000)
+            app.ui(app.subs.flash, "Непрерывный режим: нужен плеер с перемоткой. Установите расширение Video Translation в Chrome или Edge "
+                                   "(YouTube и другие сайты) либо откройте файл в проигрывателе Video Translation. Включён прерывистый режим.", 8000)
             CFG["mode_fallback_from"] = CFG.get("mode_fallback_from") or CFG["mode"]         # выбранный режим сохраняется
             CFG["mode"] = "interrupted"
             app.ui(app.sync_ui)

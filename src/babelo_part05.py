@@ -469,7 +469,7 @@
     "k4raY2P1+Jnntv5oY/Bnxv+dj3DY/CTM9n8DUhwEjsytKp4AAAAASUVORK5CYII=")
 
 def icon_image(size=64):
-    """Значок Babelo (картинка зашита в программу: трей, окно, ярлыки). Запасной вариант — нарисованный значок."""
+    """Значок Video Translation (картинка зашита в программу: трей, окно, ярлыки). Запасной вариант — нарисованный значок."""
     from PIL import Image
     try:
         import io, base64
@@ -520,7 +520,7 @@ def set_autostart(on):
                 pass
 
 def create_shortcuts():
-    """Ярлыки Babelo: рабочий стол, меню «Пуск» и (если есть) папка «Быстрый запуск»."""
+    """Ярлыки Video Translation: рабочий стол, меню «Пуск» и (если есть) папка «Быстрый запуск»."""
     if getattr(sys, "frozen", False):
         exe, wd = sys.executable, os.path.dirname(sys.executable)
     else:
@@ -529,8 +529,8 @@ def create_shortcuts():
     ps = ("$sh = New-Object -ComObject WScript.Shell; $exe = '%s'; $wd = '%s'; "
           "$dirs = @([Environment]::GetFolderPath('Desktop'), (Join-Path $env:APPDATA 'Microsoft\\Windows\\Start Menu\\Programs'), "
           "(Join-Path $env:APPDATA 'Microsoft\\Internet Explorer\\Quick Launch')); "
-          "foreach ($d in $dirs) { if (Test-Path $d) { $l = $sh.CreateShortcut((Join-Path $d 'Babelo.lnk')); $l.TargetPath = $exe; "
-          "$l.WorkingDirectory = $wd; $l.IconLocation = $exe + ',0'; $l.Description = 'Babelo'; $l.Save() } }" % (q(exe), q(wd)))
+          "foreach ($d in $dirs) { if (Test-Path $d) { Remove-Item (Join-Path $d 'Babelo.lnk') -ErrorAction SilentlyContinue; $l = $sh.CreateShortcut((Join-Path $d 'Video Translation.lnk')); $l.TargetPath = $exe; "
+          "$l.WorkingDirectory = $wd; $l.IconLocation = $exe + ',0'; $l.Description = 'Video Translation'; $l.Save() } }" % (q(exe), q(wd)))
     subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps], creationflags=0x08000000, timeout=40)
     return True
 
@@ -539,7 +539,7 @@ def start_tray(app):
     try:
         import pystray
         menu = pystray.Menu(
-            pystray.MenuItem("Открыть Babelo", lambda: app.ui(app.show_main), default=True),
+            pystray.MenuItem("Открыть Video Translation", lambda: app.ui(app.show_main), default=True),
             pystray.MenuItem("Окно настроек (F10)", lambda: app.ui(app.menu.show)),
             pystray.MenuItem("Включить / выключить перевод", lambda: app.ui(app.toggle_translation)),
             pystray.MenuItem("Открыть встроенный браузер", lambda: app.ui(app.browser_open, "")),
@@ -550,7 +550,7 @@ def start_tray(app):
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Перезапустить программу", lambda: app.ui(app.restart_program)),
             pystray.MenuItem("Закрыть программу", lambda: app.ui(app.full_close)))
-        icon = pystray.Icon("Babelo", icon_image(64), "Babelo — перевод видео и аудио", menu)
+        icon = pystray.Icon("Babelo", icon_image(64), "Video Translation — перевод видео и аудио", menu)
         icon.run_detached()
         return icon
     except Exception as e:
@@ -559,7 +559,7 @@ def start_tray(app):
 
 # ---------------------------------------------------------------- закладки и панель встроенного браузера
 class Bookmarks:
-    """Закладки встроенного браузера Babelo (файл bookmarks.json рядом с настройками)."""
+    """Закладки встроенного браузера Video Translation (файл bookmarks.json рядом с настройками)."""
     def __init__(self):
         self.path = os.path.join(DATA, "bookmarks.json")
         self.items = []
@@ -592,7 +592,7 @@ class Bookmarks:
 BOOKMARKS = Bookmarks()
 
 class BrowserBar:
-    """Панель Babelo над окном браузера: назад, вперёд, обновить, домой, адресная строка, закладки, новая вкладка."""
+    """Панель Video Translation над окном браузера: назад, вперёд, обновить, домой, адресная строка, закладки, новая вкладка."""
     def __init__(self, app):
         self.app = app
         self.win = None
@@ -608,7 +608,7 @@ class BrowserBar:
         root, br = self.app.root, self.app.browser
         w = tk.Toplevel(root)
         self.win = w
-        w.title("Babelo — браузер")
+        w.title("Video Translation — браузер")
         w.attributes("-topmost", True)
         restore_geom("bar", w, "%dx44+0+0" % min(1700, root.winfo_screenwidth()))
         track_geom("bar", w)

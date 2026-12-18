@@ -55,4 +55,4 @@ jobs:
         run: |
           $files = @("Babelo-windows.zip")
           if (Test-Path Babelo-extension.zip) { $files += "Babelo-extension.zip" }
-          gh release create "win-${{ github.run_number }}" @files --title "Babelo for Windows ${{ github.run_number }}" --notes "Unzip, run Babelo.exe, download models, press F10. The browser extension is Babelo-extension.zip. The program updates itself."
+          gh release create "win-${{ github.run_number }}" @files --title "Video Translation for Windows ${{ github.run_number }}" --notes "Unzip, run Babelo.exe, download models, press F10. The browser extension is Babelo-extension.zip. The program updates itself."

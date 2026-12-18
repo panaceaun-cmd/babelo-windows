@@ -170,7 +170,7 @@ class Menu:
         w.configure(bg=G, highlightbackground="#8a8a8a", highlightthickness=1)
         hdr = tk.Frame(w, bg=G)
         hdr.pack(side="top", fill="x", padx=14, pady=(10, 2))
-        tk.Label(hdr, text="Babelo — настройки", fg="#111", bg=G, font=("Segoe UI", 12, "bold")).pack(side="left")
+        tk.Label(hdr, text="Video Translation — настройки", fg="#111", bg=G, font=("Segoe UI", 12, "bold")).pack(side="left")
         tk.Button(hdr, text="✕", fg="#111", bg=G, bd=0, font=("Segoe UI", 14), activebackground="#d8d8d8",
                   command=self.hide).pack(side="right")
         foot = tk.Frame(w, bg=G)
@@ -246,7 +246,7 @@ def install_extension_files():
 
 # ---------------------------------------------------------------- сервер для расширения браузера
 class LocalServer:
-    """Расширение Chrome/Edge просит у Babelo перевод (NLLB) с выравниванием слов. Только 127.0.0.1."""
+    """Расширение Chrome/Edge просит у Video Translation перевод (NLLB) с выравниванием слов. Только 127.0.0.1."""
     PORT = 47831
 
     def __init__(self):
@@ -257,7 +257,7 @@ class LocalServer:
         if src not in LANGS or tgt not in LANGS:
             raise ValueError("язык не поддерживается")
         if not os.path.exists(os.path.join(NLLB_DIR, "model.bin")):
-            raise RuntimeError("модель перевода ещё не скачана — нажмите «Скачать модели» в Babelo")
+            raise RuntimeError("модель перевода ещё не скачана — нажмите «Скачать модели» в Video Translation")
         HUB.load_nllb(int(CFG["threads"]))
         out = []
         for t in body.get("texts", []):
@@ -460,7 +460,7 @@ class SpeechLine:
             time.sleep(0.05)
 
 class MpvBackend:
-    """Управление видео в проигрывателе Babelo (libmpv)."""
+    """Управление видео в проигрывателе Video Translation (libmpv)."""
     def __init__(self, mpv):
         self.m = mpv
 
@@ -491,7 +491,7 @@ class MpvBackend:
         pass
 
 class BridgeBackend:
-    """Управление видео на странице в браузере через расширение Babelo."""
+    """Управление видео на странице в браузере через расширение Video Translation."""
     def __init__(self, media):
         self.media = media
 
@@ -837,7 +837,7 @@ class ItemPlayer:
 
 class CaptionSession(ItemPlayer):
     """Перевод по субтитрам видео из браузера: субтитры известны заранее, перевод готовится вперёд, видео идёт без повторов.
-    Расширение отдаёт субтитры и управляет видео, вся озвучка, субтитры и меню — в программе Babelo."""
+    Расширение отдаёт субтитры и управляет видео, вся озвучка, субтитры и меню — в программе Video Translation."""
     def __init__(self, app, cues, lang):
         self.init_player(app, BridgeBackend(app.media))
         self.cues = sorted([c for c in cues if not c.get("skip")], key=lambda c: c["start"])
@@ -929,7 +929,7 @@ class FileSession(ItemPlayer):
     def _build_window(self):
         root = self.app.root
         w = tk.Toplevel(root)
-        w.title("Babelo — проигрыватель")
+        w.title("Video Translation — проигрыватель")
         restore_geom("player", w, "1000x640")
         track_geom("player", w)
         w.configure(bg="black")

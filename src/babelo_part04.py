@@ -336,7 +336,7 @@
 
 ADBLOCK = AdEngine()
 
-# ---------------------------------------------------------------- свой браузер Babelo
+# ---------------------------------------------------------------- свой браузер Video Translation
 BROWSER_SHIM = r"""
 const pend = {};
 let seq = 0;
@@ -740,7 +740,7 @@ class PageConn(threading.Thread):
             self.br.pages.pop(self.target.get("id"), None)
 
 class BuiltinBrowser:
-    """Собственное окно браузера Babelo: Microsoft Edge в режиме приложения со своим профилем, под управлением программы.
+    """Собственное окно браузера Video Translation: Microsoft Edge в режиме приложения со своим профилем, под управлением программы.
     Видео играет штатным плеером сайта (ничего не скачивается), а программа готовит перевод вперёд и управляет паузой/перемоткой."""
     def __init__(self, app):
         self.app = app
@@ -785,7 +785,7 @@ class BuiltinBrowser:
             prepare_browser_profile(self.profile)
         except Exception as e:
             log("профиль браузера: %s" % e)
-        try:                                                       # окно ниже панели Babelo и по размеру экрана
+        try:                                                       # окно ниже панели Video Translation и по размеру экрана
             scale = max(1.0, self.app.root.winfo_fpixels("1i") / 96.0)
             sw, sh = self.app.root.winfo_screenwidth() / scale, self.app.root.winfo_screenheight() / scale
         except Exception:
@@ -1019,7 +1019,7 @@ def browser_window_rect(pid):
 BROWSER_EXES = {"chrome.exe", "msedge.exe", "firefox.exe", "opera.exe", "brave.exe", "vivaldi.exe", "yandex.exe", "browser.exe"}
 
 def foreground_external_browser(own_profile=None, own_pid=None):
-    """Окно переднего плана — обычный браузер пользователя (не встроенный Babelo)? Возвращает имя процесса или None."""
+    """Окно переднего плана — обычный браузер пользователя (не встроенный Video Translation)? Возвращает имя процесса или None."""
     try:
         import psutil
         user32 = ctypes.windll.user32
@@ -1036,7 +1036,7 @@ def foreground_external_browser(own_profile=None, own_pid=None):
             cmd = " ".join(pr.cmdline()).lower()
         except Exception:
             cmd = ""
-        if own_profile and own_profile.lower() in cmd:                    # это встроенный браузер Babelo
+        if own_profile and own_profile.lower() in cmd:                    # это встроенный браузер Video Translation
             return None
         return name
     except Exception as e:

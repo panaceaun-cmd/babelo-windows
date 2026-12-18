@@ -29,7 +29,7 @@
 
     def toggle_star(self):
         if self.url:
-            BOOKMARKS.toggle(self.url, self.win.title().replace("Babelo — ", ""))
+            BOOKMARKS.toggle(self.url, self.win.title().replace("Video Translation — ", ""))
             self._mark()
 
     def _mark(self):
@@ -52,7 +52,7 @@
     def update(self, url, title):
         self.url = url
         try:
-            self.win.title("Babelo — %s" % (title or url)[:60])
+            self.win.title("Video Translation — %s" % (title or url)[:60])
             if self.win.focus_get() is not self.entry and self.entry.get() != url:
                 self.entry.delete(0, "end")
                 self.entry.insert(0, url)
@@ -109,7 +109,7 @@ def _read_update_version(path):
         return None
 
 def find_local_update(folder=None):
-    """Самый новый файл Babelo в «Загрузках», версия которого новее запущенной: (версия, путь) или None."""
+    """Самый новый файл Video Translation в «Загрузках», версия которого новее запущенной: (версия, путь) или None."""
     import glob
     d = folder or downloads_dir()
     best = None
@@ -149,7 +149,7 @@ def install_local_update(path):
     compile(src, newpy, "exec")                                    # файл должен быть исправным
     ver = _version_in(src)
     if not ver:
-        raise RuntimeError("в файле нет версии кода — это не обновление Babelo")
+        raise RuntimeError("в файле нет версии кода — это не обновление Video Translation")
     if os.path.isdir(os.path.join(tmp, "extension")):
         shutil.rmtree(os.path.join(code, "extension"), ignore_errors=True)
         shutil.copytree(os.path.join(tmp, "extension"), os.path.join(code, "extension"))
@@ -178,7 +178,7 @@ class App:
                 self.root.unbind_class(cls, "<MouseWheel>")
             except Exception:
                 pass
-        self.root.title("Babelo for Windows — сборка %d" % APP_BUILD)
+        self.root.title("Video Translation — сборка %d" % APP_BUILD)
         if self.autostart_launch:
             self.root.withdraw()
         sh = self.root.winfo_screenheight()
@@ -297,7 +297,7 @@ class App:
         u.PeekMessageW(ctypes.byref(msg), None, 0, 0, 0)          # создаёт очередь сообщений потока
         self.hk_tid = ctypes.windll.kernel32.GetCurrentThreadId()
         if not u.RegisterHotKey(None, 1, 0x4000, 0x79):          # MOD_NOREPEAT, VK_F10
-            self.ui(self.set_status, "Клавиша F10 занята другой программой. Закройте её и запустите Babelo заново.")
+            self.ui(self.set_status, "Клавиша F10 занята другой программой. Закройте её и запустите Video Translation заново.")
             return
         while u.GetMessageW(ctypes.byref(msg), None, 0, 0) != 0:
             if msg.message == 0x0312:                             # WM_HOTKEY
@@ -373,7 +373,7 @@ class App:
         self.stop()                                                     # прежний перевод и прежнее видео — прекратить
         for tid in BRIDGE.builtin_tabs():
             BRIDGE.send("pause", None, {"tab": tid})
-        self.set_status("Открываю видео во встроенном окне Babelo…")
+        self.set_status("Открываю видео во встроенном окне Video Translation…")
         self._ext_wait = {"until": time.time() + 90, "key": video_key(url), "t0": time.time(),
                           "old": {t: BRIDGE.tab_state(t).get("vkey") for t in BRIDGE.builtin_tabs()}}
         try:
@@ -545,8 +545,8 @@ class App:
                 ok = create_shortcuts()
                 CFG["shortcuts_done"] = True
                 save_settings()
-                self.ui(self.set_status, "Ярлыки Babelo созданы: рабочий стол и меню «Пуск». Чтобы закрепить на панели задач: "
-                                         "правая кнопка на значке Babelo внизу экрана → «Закрепить на панели задач»." if ok else
+                self.ui(self.set_status, "Ярлыки Video Translation созданы: рабочий стол и меню «Пуск». Чтобы закрепить на панели задач: "
+                                         "правая кнопка на значке Video Translation внизу экрана → «Закрепить на панели задач»." if ok else
                                          "Ярлыки создаются только в собранной программе (Babelo.exe).")
             except Exception as e:
                 self.ui(self.set_status, "Ярлыки не созданы: %s" % e)
@@ -667,7 +667,7 @@ class App:
             threading.Thread(target=self._find_captions, args=(want,), daemon=True).start()
             return
         if want == "captions":
-            self.set_status("Для перевода по субтитрам нужно расширение Babelo в браузере (кнопка «Установить расширение»).")
+            self.set_status("Для перевода по субтитрам нужно расширение Video Translation в браузере (кнопка «Установить расширение»).")
             return
         self.start_engine()
 
@@ -727,7 +727,7 @@ class App:
         what = " и ".join(x for x in (("модель распознавания «%s»" % CFG["whisper"]) if need_w else "",
                                       "модель перевода" if need_t else "") if x)
         self.set_status("Нужно скачать: %s. Скачиваю сама, потом перевод включится." % what)
-        self.subs.flash("Скачиваю: %s. Прогресс — в окне Babelo (F10)" % what, 8000)
+        self.subs.flash("Скачиваю: %s. Прогресс — в окне Video Translation (F10)" % what, 8000)
         self.download(whisper=need_w, then_start=True)
         return False
 
@@ -769,7 +769,7 @@ class App:
             return
         CFG["ext_prompted"] = True
         save_settings()
-        if messagebox.askyesno("Babelo", "Установить расширение для браузера?\nОно нужно, чтобы переводить видео онлайн по субтитрам "
+        if messagebox.askyesno("Video Translation", "Установить расширение для браузера?\nОно нужно, чтобы переводить видео онлайн по субтитрам "
                                          "(без повторов) и перематывать его. Сделать это сейчас?"):
             self.install_extension()
 
@@ -806,7 +806,7 @@ class App:
     def _fail_ui(self, where, exc):
         self.stop()
         self.set_status("Остановлено: %s — %s" % (where, exc))
-        self.subs.flash("Babelo остановлен: %s" % str(exc)[:90], 6000)
+        self.subs.flash("Video Translation остановлен: %s" % str(exc)[:90], 6000)
 
     def full_close(self):
         try:
@@ -832,7 +832,7 @@ class App:
         self.root.withdraw()
         if not self.hidden_note:
             self.hidden_note = True
-            messagebox.showinfo("Babelo", "Babelo продолжает работать в фоне: значок возле часов (если не виден — стрелка ^ рядом с часами).\n"
+            messagebox.showinfo("Video Translation", "Video Translation продолжает работать в фоне: значок возле часов (если не виден — стрелка ^ рядом с часами).\n"
                                           "Левая кнопка по значку — открыть окно, правая — меню. F10 — включить перевод.\n"
                                           "Полностью закрыть: кнопка «Полное закрытие программы» (в окне или в меню).")
 
@@ -913,8 +913,8 @@ class App:
         Btn(fb2, kind="red", text="Выключить перевод (Esc)", command=self.stop).pack(side="left", padx=2)
         Btn(fb2, kind="orange", text="Перезапустить программу (двойное F10)", command=self.restart_program).pack(side="left", padx=2)
 
-        ttk.Label(parent, text="F10 в обычном браузере (Chrome, Edge…): видео встаёт на паузу, ссылка копируется и открывается во встроенном окне Babelo, "
-                               "перевод включается в выбранном режиме. F10 в окне Babelo — окно настроек.", wraplength=480, justify="left").pack(anchor="w", padx=12, pady=(8, 0))
+        ttk.Label(parent, text="F10 в обычном браузере (Chrome, Edge…): видео встаёт на паузу, ссылка копируется и открывается во встроенном окне Video Translation, "
+                               "перевод включается в выбранном режиме. F10 в окне Video Translation — окно настроек.", wraplength=480, justify="left").pack(anchor="w", padx=12, pady=(8, 0))
 
         # --- запуск и ярлыки
         ttk.Label(parent, text="Запуск и значок", font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=12, pady=(10, 0))
@@ -930,8 +930,8 @@ class App:
                         command=os_opts).pack(anchor="w", padx=12)
         Btn(parent, text="Создать ярлыки (рабочий стол, меню «Пуск»)", command=self.make_shortcuts).pack(anchor="w", padx=12, pady=2)
 
-        # --- встроенный браузер: окно Chrome/Edge со своим профилем Babelo, под управлением программы
-        ttk.Label(parent, text="Встроенный браузер Babelo", font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=12, pady=(10, 0))
+        # --- встроенный браузер: окно Chrome/Edge со своим профилем Video Translation, под управлением программы
+        ttk.Label(parent, text="Встроенный браузер Video Translation", font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=12, pady=(10, 0))
         ttk.Label(parent, text="Адрес сайта, ссылка на видео или слова для поиска в Google:",
                   wraplength=480, justify="left").pack(anchor="w", padx=12)
         rowe = ttk.Frame(parent)
@@ -981,7 +981,7 @@ class App:
             save_settings()
         ttk.Checkbutton(parent, text="Включать перевод видео сам, когда в браузере заиграло видео", variable=V.v_br_auto,
                         command=br_opts).pack(anchor="w", padx=12)
-        ttk.Checkbutton(parent, text="Панель Babelo над браузером: ◀ ▶ ⟳ адресная строка, ★ закладки, новая вкладка", variable=V.v_bar,
+        ttk.Checkbutton(parent, text="Панель Video Translation над браузером: ◀ ▶ ⟳ адресная строка, ★ закладки, новая вкладка", variable=V.v_bar,
                         command=os_opts).pack(anchor="w", padx=12)
         ttk.Checkbutton(parent, text="Запоминать входы в аккаунты, закладки и историю (свой профиль)", variable=V.v_br_rem,
                         command=br_opts).pack(anchor="w", padx=12)

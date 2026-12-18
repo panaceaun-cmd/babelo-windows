@@ -235,7 +235,7 @@
             self.vset("btn_update", text="Установить обновление (%s)" % found[0])
             self.set_status("Найдена новая версия %s в «Загрузках». Нажмите «Установить обновление» — программа перезапустится сама." % found[0])
             if not manual and self.root.state() != "withdrawn":
-                self.subs.flash("Найдено обновление Babelo (%s). Откройте окно Babelo и нажмите «Установить обновление»." % found[0], 8000)
+                self.subs.flash("Найдено обновление Video Translation (%s). Откройте окно Video Translation и нажмите «Установить обновление»." % found[0], 8000)
         if not manual:
             self.root.after(60000, self._local_scan)
 
@@ -261,13 +261,13 @@
         threading.Thread(target=run, daemon=True).start()
 
     def update_from_file(self):
-        path = filedialog.askopenfilename(parent=self.root, title="Файл обновления Babelo (babelo-windows.zip или babelo.py)",
-                                          initialdir=downloads_dir(), filetypes=[("Обновление Babelo", "*.zip *.py"), ("Все файлы", "*.*")])
+        path = filedialog.askopenfilename(parent=self.root, title="Файл обновления Video Translation (babelo-windows.zip или babelo.py)",
+                                          initialdir=downloads_dir(), filetypes=[("Обновление Video Translation", "*.zip *.py"), ("Все файлы", "*.*")])
         if not path:
             return
         ver = read_update_version(path)
         if not ver:
-            self.set_status("В этом файле нет обновления Babelo.")
+            self.set_status("В этом файле нет обновления Video Translation.")
         elif ver <= APP_VERSION:
             self.set_status("Версия в файле (%s) не новее установленной (%s)." % (ver, APP_VERSION))
         else:
@@ -299,7 +299,7 @@
         self.vset("btn_update", text="Установить обновление (сборка %d)" % build)
         self.set_status("Вышла новая версия (сборка %d, у вас %d). Нажмите «Установить обновление»." % (build, APP_BUILD))
         if silent and self.root.state() != "withdrawn" and self.engine is None:
-            if messagebox.askyesno("Babelo", "Вышла новая версия (сборка %d). Установить сейчас?\n"
+            if messagebox.askyesno("Video Translation", "Вышла новая версия (сборка %d). Установить сейчас?\n"
                                               "Модели и настройки сохранятся, удалять ничего не нужно." % build):
                 self.install_update()
 
@@ -317,7 +317,7 @@
             self.set_status("Загрузка уже идёт — следите за полосой ниже.")
             return
         build, asset = self.pending_update
-        zip_path = os.path.join(tempfile.gettempdir(), "Babelo-update-%d.zip" % build)
+        zip_path = os.path.join(tempfile.gettempdir(), "Video Translation-update-%d.zip" % build)
         self.dl_cancel.clear()
         self.vbar(0)
 
@@ -340,7 +340,7 @@
         except Exception as e:
             self.set_status("Не удалось запустить установку обновления: %s" % e)
             return
-        self.set_status("Устанавливаю обновление… Babelo закроется, откроется чёрное окно установки (не закрывайте его) — потом программа запустится сама.")
+        self.set_status("Устанавливаю обновление… Video Translation закроется, откроется чёрное окно установки (не закрывайте его) — потом программа запустится сама.")
         self.muter.restore()
         self.master.set(False)
         self.remember_all_geometry()
@@ -400,7 +400,7 @@ def main():
         neural_worker_main(int(sys.argv[2]))
         return
     k32 = ctypes.windll.kernel32
-    mutex = k32.CreateMutexW(None, False, "Babelo_single_instance")
+    mutex = k32.CreateMutexW(None, False, "Video Translation_single_instance")
     if k32.GetLastError() == 183:
         try:                                                       # окно уже работающей программы — на передний план
             import requests
@@ -409,7 +409,7 @@ def main():
         except Exception:
             pass
         r = tk.Tk(); r.withdraw()
-        messagebox.showinfo("Babelo", "Babelo уже запущен. Значок — возле часов, F10 — включить перевод.")
+        messagebox.showinfo("Video Translation", "Video Translation уже запущен. Значок — возле часов, F10 — включить перевод.")
         return
     try:
         App().run()

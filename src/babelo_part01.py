@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Babelo для Windows — живой перевод любого звука, который играет на компьютере.
+Video Translation для Windows — живой перевод любого звука, который играет на компьютере.
 F10: первое нажатие — перевод включён; ещё раз — показать окно настроек, ещё раз — убрать (перевод идёт); два раза подряд — полный перезапуск программы (Esc выключает перевод).
 Распознавание (Whisper) -> перевод (NLLB) -> озвучка (голос Windows или Edge), оригинал заглушается, субтитры белым по чёрному.
 """
@@ -14,10 +14,10 @@ if sys.stderr is None:
 from ctypes import wintypes
 
 if os.name != "nt":
-    print("Babelo работает только в Windows")
+    print("Video Translation работает только в Windows")
     sys.exit(1)
 
-APP_VERSION = "2026-12-18.03"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
+APP_VERSION = "2026-12-18.04"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
 
 
 def _overlay_bootstrap():
@@ -114,7 +114,7 @@ LANGS = {
     "hi": ("हिन्दी", "hin_Deva", 0x39, ["hi-IN-SwaraNeural", "hi-IN-MadhurNeural"]),
 }
 WHISPER_SIZES = ["tiny", "base", "small", "medium", "large-v3"]
-TEST_PHRASE = {"ru": "Привет! Это проверка голоса Babelo.", "en": "Hello! This is a Babelo voice test."}
+TEST_PHRASE = {"ru": "Привет! Это проверка голоса Video Translation.", "en": "Hello! This is a Video Translation voice test."}
 
 DEFAULTS = {"target": "ru", "source": "auto", "whisper": "small", "phrase_sec": 5, "pause_ms": 400,
             "speed": 100, "volume": 100, "mute_original": True, "engine": "sapi", "voice": "", "threads": 4, "github_token": "",
@@ -370,9 +370,9 @@ function KillBabelo {
 try {
     [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 } catch {}
-$host.UI.RawUI.WindowTitle = "Обновление Babelo — не закрывайте это окно"
+$host.UI.RawUI.WindowTitle = "Обновление Video Translation — не закрывайте это окно"
 Write-Host ""
-Write-Host "  Обновляю Babelo. Это займёт 1-2 минуты, окно закроется само." -ForegroundColor Cyan
+Write-Host "  Обновляю Video Translation. Это займёт 1-2 минуты, окно закроется само." -ForegroundColor Cyan
 Write-Host ""
 try {
     L "Жду, пока программа закроется..."
@@ -399,7 +399,7 @@ try {
         KillBabelo
         Start-Sleep -Seconds 3
     }
-    if (-not $ok) { throw "не удалось заменить файлы: они заняты другой программой (закройте Babelo в диспетчере задач и повторите обновление)" }
+    if (-not $ok) { throw "не удалось заменить файлы: они заняты другой программой (закройте Video Translation в диспетчере задач и повторите обновление)" }
     $n = (Get-Item (Join-Path $src "Babelo.exe")).Length
     $o = (Get-Item (Join-Path $App "Babelo.exe")).Length
     if ($n -ne $o) { throw "Babelo.exe не заменился (размер не совпал)" }
@@ -421,7 +421,7 @@ try {
 """
 
 def launch_updater(zip_path):
-    """Отдельное видимое окно PowerShell: ждёт выхода программы, убивает зависшие процессы Babelo, распаковывает новую версию
+    """Отдельное видимое окно PowerShell: ждёт выхода программы, убивает зависшие процессы Video Translation, распаковывает новую версию
     ПОВЕРХ старой, проверяет замену и запускает её. Модели и настройки не трогает. Журнал: %LOCALAPPDATA%\\Babelo\\update.log"""
     app_dir = os.path.dirname(os.path.abspath(sys.executable))
     os.makedirs(DATA, exist_ok=True)
@@ -1070,7 +1070,7 @@ def list_sapi_voices(lang):
 
 # ---------------------------------------------------------------- заглушение оригинала
 class Muter:
-    """Выключает звук ВСЕХ других программ на время озвучки (звук самого Babelo остаётся)."""
+    """Выключает звук ВСЕХ других программ на время озвучки (звук самого Video Translation остаётся)."""
     def __init__(self):
         self.ids = set()
 
@@ -1168,7 +1168,7 @@ class MasterMute:
             self.set(False)
 
 class Bridge:
-    """Состояние видео и команды (пауза, пуск, перемотка) через расширение Babelo в браузере.
+    """Состояние видео и команды (пауза, пуск, перемотка) через расширение Video Translation в браузере.
     Каждая вкладка присылает своё состояние отдельно; программа «прикрепляется» к той вкладке и тому видео, которое переводит,
     команды уходят только туда, а появление другого играющего видео (новая вкладка, следующее видео) замечается."""
     def __init__(self):

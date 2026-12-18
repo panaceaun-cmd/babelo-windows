@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Babelo — связь браузера с программой",
-  "version": "0.4.1",
-  "description": "Соединяет программу Babelo с видео в браузере: субтитры вперёд и точная перемотка. Меню и настройки — в программе (F10).",
+  "name": "Video Translation — связь браузера с программой",
+  "version": "0.4.2",
+  "description": "Соединяет программу Video Translation с видео в браузере: субтитры вперёд и точная перемотка. Меню и настройки — в программе (F10).",
   "permissions": [
     "storage"
   ],
@@ -13,7 +13,7 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "Babelo",
+    "default_title": "Video Translation",
     "default_popup": "popup.html"
   },
   "content_scripts": [
