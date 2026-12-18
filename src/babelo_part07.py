@@ -62,26 +62,20 @@
         self.views.append(V)
         return V
 
-    def open_gear(self):
-        """Окно «⚙ Настройки»: настройки браузера и настройки перевода (вынесены из главного окна)."""
-        old = getattr(self, "gear_win", None)
+    def open_gear(self, outer):
+        """«⚙ Настройки»: открываются В ЭТОМ ЖЕ окне — вместо списка настроек, кнопка «Назад» возвращает его.
+        outer — прокручиваемая область окна, в котором нажали кнопку (главное окно или окно по F10)."""
+        host = outer.master
+        old = getattr(outer, "gear_frame", None)
         try:
             if old is not None and old.winfo_exists():
-                old.deiconify()
-                old.lift()
-                old.focus_force()
                 return
         except Exception:
             pass
-        w = tk.Toplevel(self.root)
-        self.gear_win = w
-        w.title("Video Translation — настройки")
-        w.geometry("560x640")
-        w.minsize(420, 360)
-        try:
-            w.attributes("-topmost", True)
-        except Exception:
-            pass
+        outer.pack_forget()
+        w = tk.Frame(host)
+        outer.gear_frame = w
+        w.pack(side="top", fill="both", expand=True)
         G = SettingsView()
 
         def on_close():
@@ -90,12 +84,15 @@
                 self.views.remove(G)
             except ValueError:
                 pass
-            self.gear_win = None
+            outer.gear_frame = None
             w.destroy()
-        w.protocol("WM_DELETE_WINDOW", on_close)
-        outer, parent, canvas = make_scroll(w)
-        outer.pack(side="top", fill="both", expand=True)
-        Btn(w, kind="green", text="Готово", command=on_close).pack(side="bottom", pady=6)
+            outer.pack(side="top", fill="both", expand=True)
+        top = ttk.Frame(w)
+        top.pack(side="top", fill="x", padx=8, pady=(6, 0))
+        Btn(top, kind="green", text="◀ Назад", command=on_close).pack(side="left")
+        ttk.Label(top, text="Настройки", font=("Segoe UI", 12, "bold")).pack(side="left", padx=12)
+        outer2, parent, canvas = make_scroll(w)
+        outer2.pack(side="top", fill="both", expand=True)
 
         # ---------------- настройки браузера
         ttk.Label(parent, text="Настройки браузера", font=("Segoe UI", 11, "bold")).pack(anchor="w", padx=12, pady=(10, 2))
