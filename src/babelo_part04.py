@@ -790,7 +790,7 @@ class BuiltinBrowser:
             sw, sh = self.app.root.winfo_screenwidth() / scale, self.app.root.winfo_screenheight() / scale
         except Exception:
             sw, sh = 1366, 768
-        top = int(48 / scale) + 4 if CFG.get("br_bar", True) else 0
+        top = int(48 / scale) + 4 if CFG.get("br_bar2", False) else 0
         geometry = ["--window-position=0,%d" % top, "--window-size=%d,%d" % (min(sw, 1700), max(500, sh - top - 50))]
         saved = (CFG.get("geom") or {}).get("browser")
         if saved and geom_valid(saved):                              # как было закрыто в прошлый раз

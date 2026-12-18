@@ -151,7 +151,7 @@ class Menu:
         return self.win is not None
 
     def toggle(self):
-        self.show()
+        self.app.toggle_main()
 
     def show(self):
         """Правой выезжающей панели больше нет: «меню» — это главное окно настроек (слева), оно показывается поверх всех окон."""

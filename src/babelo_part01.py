@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 Babelo для Windows — живой перевод любого звука, который играет на компьютере.
-F10: первое нажатие — перевод включён; ещё раз — окно настроек; два раза подряд — полный перезапуск программы (Esc выключает перевод).
+F10: первое нажатие — перевод включён; ещё раз — показать окно настроек, ещё раз — убрать (перевод идёт); два раза подряд — полный перезапуск программы (Esc выключает перевод).
 Распознавание (Whisper) -> перевод (NLLB) -> озвучка (голос Windows или Edge), оригинал заглушается, субтитры белым по чёрному.
 """
 import os, sys, json, time, threading, queue, ctypes, traceback, re, tempfile, math, gc, subprocess, asyncio, datetime, bisect
@@ -17,7 +17,7 @@ if os.name != "nt":
     print("Babelo работает только в Windows")
     sys.exit(1)
 
-APP_VERSION = "2026-12-17.02"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
+APP_VERSION = "2026-12-18.01"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
 
 
 def _overlay_bootstrap():
@@ -123,7 +123,7 @@ DEFAULTS = {"target": "ru", "source": "auto", "whisper": "small", "phrase_sec": 
             "br_home": "https://www.google.com", "br_auto": True, "br_remember": True,
             "br_mode": "full", "br_which": "auto", "br_search": "google", "br_ask_dir": True, "br_dl_dir": "",
             "br_adblock": True, "br_adv": True, "voice_by": {}, "geom": {}, "pause_speech": False, "speed_hint": True,
-            "autostart": True, "br_bar": True, "shortcuts_done": False}
+            "autostart": True, "br_bar2": False, "shortcuts_done": False}
 
 # ---------------------------------------------------------------- журнал и настройки
 LOG_LINES = []

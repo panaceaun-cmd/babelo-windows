@@ -555,7 +555,7 @@ class App:
 
     def _bar_watch(self):
         try:
-            want = bool(CFG.get("br_bar", True)) and self.browser.alive
+            want = bool(CFG.get("br_bar2", False)) and self.browser.alive
             if want and not self.bar.dismissed:
                 self.bar.show()
             elif not want:
@@ -650,6 +650,7 @@ class App:
         self._force_pin = None
         if not self.models_ok(CFG.get("text_src", "auto") != "sound" and BRIDGE.fresh()):
             return
+        self.hide_main_quiet()                                    # F10 №1: идёт перевод, окно убрано; F10 №2 — покажет, №3 — уберёт
         if self.release_job:
             self.root.after_cancel(self.release_job)
             self.release_job = None
@@ -733,7 +734,7 @@ class App:
     def start_engine(self):
         self.engine = Engine(self)
         self.engine.start()
-        self.set_status("Перевод включён. F10 — окно настроек, Esc — выключить, F10 два раза подряд — перезапуск программы.")
+        self.set_status("Перевод включён. F10 — показать/убрать окно, Esc — выключить, F10 два раза подряд — перезапуск программы.")
         self.banner.on(HINT)                                      # видна всё время, пока идёт перевод
         if CFG.get("esc_stops"):
             self.esc_hotkey(True)
@@ -835,6 +836,27 @@ class App:
                                           "Левая кнопка по значку — открыть окно, правая — меню. F10 — включить перевод.\n"
                                           "Полностью закрыть: кнопка «Полное закрытие программы» (в окне или в меню).")
 
+    def hide_main_quiet(self):
+        """Убрать главное окно без вопросов (запомнив место и размер); перевод продолжается."""
+        try:
+            remember_geom("main", self.root)
+            self.root.withdraw()
+        except Exception:
+            pass
+
+    def main_visible(self):
+        try:
+            return self.root.state() == "normal" and bool(self.root.winfo_viewable())
+        except Exception:
+            return False
+
+    def toggle_main(self):
+        """F10 при идущем переводе: окно настроек показать (там, где и каким было закрыто) или убрать."""
+        if self.main_visible():
+            self.hide_main_quiet()
+        else:
+            self.show_main_front()
+
     def show_main(self):
         self.sync_ui()
         self.root.deiconify()
@@ -842,6 +864,11 @@ class App:
 
     def show_main_front(self):
         """F10 (второе нажатие): главное окно со всеми настройками — поверх браузера и видео."""
+        try:
+            if not self.main_visible():
+                restore_geom("main", self.root)                    # то же место, размер и параметры, что были при закрытии
+        except Exception:
+            pass
         self.show_main()
         try:
             if self.root.state() == "iconic":
@@ -864,7 +891,7 @@ class App:
                                wraplength=520, font=("Segoe UI", 10, "bold"))
         self.status.pack(side="left", fill="x", expand=True)
         ttk.Button(top, text="Полное закрытие программы", command=self.full_close).pack(side="right", padx=4)
-        ttk.Label(r, text="F10: включить · ещё раз: окно настроек · Esc: выключить · два раза подряд: перезапуск программы").pack(side="bottom", pady=3)
+        ttk.Label(r, text="F10: включить · ещё раз: показать/убрать окно · Esc: выключить · два раза подряд: перезапуск программы").pack(side="bottom", pady=3)
         self.logbox = tk.Text(r, height=7, state="disabled", bg="#111", fg="#ddd", font=("Consolas", 9))
         self.logbox.pack(side="bottom", fill="x", padx=10, pady=4)
         outer, inner, canvas = make_scroll(r)
@@ -890,12 +917,12 @@ class App:
         # --- запуск и ярлыки
         ttk.Label(parent, text="Запуск и значок", font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=12, pady=(10, 0))
         V.v_autostart = tk.BooleanVar(value=bool(CFG.get("autostart", True)))
-        V.v_bar = tk.BooleanVar(value=bool(CFG.get("br_bar", True)))
+        V.v_bar = tk.BooleanVar(value=bool(CFG.get("br_bar2", False)))
 
         def os_opts():
             if bool(V.v_autostart.get()) != bool(CFG.get("autostart", True)):
                 self.toggle_autostart()
-            CFG["br_bar"] = bool(V.v_bar.get())
+            CFG["br_bar2"] = bool(V.v_bar.get())
             save_settings()
         ttk.Checkbutton(parent, text="Запускать вместе с Windows (сразу в значок возле часов)", variable=V.v_autostart,
                         command=os_opts).pack(anchor="w", padx=12)

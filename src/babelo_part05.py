@@ -540,7 +540,7 @@ def start_tray(app):
         import pystray
         menu = pystray.Menu(
             pystray.MenuItem("Открыть Babelo", lambda: app.ui(app.show_main), default=True),
-            pystray.MenuItem("Окно настроек (F10)", lambda: app.ui(app.menu.toggle)),
+            pystray.MenuItem("Окно настроек (F10)", lambda: app.ui(app.menu.show)),
             pystray.MenuItem("Включить / выключить перевод", lambda: app.ui(app.toggle_translation)),
             pystray.MenuItem("Открыть встроенный браузер", lambda: app.ui(app.browser_open, "")),
             pystray.Menu.SEPARATOR,
