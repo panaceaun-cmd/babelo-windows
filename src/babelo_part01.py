@@ -17,7 +17,7 @@ if os.name != "nt":
     print("Video Translation работает только в Windows")
     sys.exit(1)
 
-APP_VERSION = "2026-12-18.07"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
+APP_VERSION = "2026-12-18.08"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
 
 
 def _overlay_bootstrap():
@@ -499,8 +499,22 @@ class ModelHub:
             self.whisper = None; self.wkey = None; self.nllb = None; self.sp = None
         gc.collect()
 
+    def _ensure(self, whisper=True):
+        """Модели могли быть выгружены (простой, смена потоков) или не загружены этим путём — подгружаем заново, а не падаем."""
+        if whisper and self.whisper is None:
+            log("модель распознавания не загружена — загружаю")
+            self.load(CFG["whisper"], int(CFG["threads"]))
+        elif not whisper and self.nllb is None:
+            log("модель перевода не загружена — загружаю")
+            self.load_nllb(int(CFG["threads"]))
+
     def transcribe(self, audio, language):
-        segs, info = self.whisper.transcribe(audio.astype(np.float32), language=language, beam_size=1, best_of=1,
+        self._ensure(True)
+        with self.lock:                                    # если модель прямо сейчас перезагружается — ждём
+            w = self.whisper
+        if w is None:
+            raise RuntimeError("модель распознавания не загрузилась")
+        segs, info = w.transcribe(audio.astype(np.float32), language=language, beam_size=1, best_of=1,
                                              temperature=0.0, vad_filter=False, condition_on_previous_text=False,
                                              without_timestamps=True)
         text = " ".join(s.text.strip() for s in segs).strip()
@@ -525,6 +539,7 @@ class ModelHub:
         return groups
 
     def translate_plain(self, text, src, tgt):
+        self._ensure(False)
         s_code, t_code = LANGS[src][1], LANGS[tgt][1]
         out = []
         for sent in self._sentences(text):
@@ -538,6 +553,7 @@ class ModelHub:
 
     def translate_aligned(self, text, src, tgt):
         """Перевод + список (слово перевода, слово оригинала) по вниманию модели; слово оригинала может быть None."""
+        self._ensure(False)
         s_code, t_code = LANGS[src][1], LANGS[tgt][1]
         pairs, parts = [], []
         for sent in self._sentences(text):
