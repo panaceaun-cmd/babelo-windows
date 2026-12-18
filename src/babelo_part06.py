@@ -1255,6 +1255,38 @@ class BannerBar(tk.Label):
             log("баннер: %s" % e)
 
 
+class Flow(ttk.Frame):
+    """Ряд кнопок, который переносится на следующую строку, если окно стало уже: кнопки всегда видны целиком."""
+    def __init__(self, parent):
+        super().__init__(parent)
+        self._fw = -1
+        self.bind("<Configure>", self._on_cfg)
+
+    def _on_cfg(self, e):
+        if e.width != self._fw:
+            self._fw = e.width
+            self.after_idle(self.reflow)
+
+    def reflow(self):
+        try:
+            kids = self.winfo_children()
+            width = max(self.winfo_width(), 1)
+            for k in kids:
+                k.pack_forget()
+                k.grid_forget()
+            x = row = col = 0
+            for k in kids:
+                rw = k.winfo_reqwidth() + 6
+                if col > 0 and x + rw > width:
+                    row += 1
+                    col = x = 0
+                k.grid(row=row, column=col, padx=2, pady=2, sticky="w")
+                x += rw
+                col += 1
+        except tk.TclError:
+            pass
+
+
 # ---------------------------------------------------------------- программа
 class App:
     def __init__(self):
@@ -1984,8 +2016,9 @@ class App:
         top.pack(side="top", fill="x", padx=10, pady=6)
         self.status = tk.Label(top, text="Нажмите F10, когда модели скачаны.", anchor="w", justify="left",
                                wraplength=520, font=("Segoe UI", 10, "bold"))
-        self.status.pack(side="left", fill="x", expand=True)
         Btn(top, kind="navy", text="Полное закрытие программы", command=self.full_close).pack(side="right", padx=4)
+        self.status.pack(side="left", fill="x", expand=True)
+        top.bind("<Configure>", lambda e: self.status.config(wraplength=max(120, e.width - 260)))
         ttk.Label(r, text="F10: включить · ещё раз: показать/убрать окно · Esc: выключить · два раза подряд: перезапуск программы").pack(side="bottom", pady=3)
         self.logbox = tk.Text(r, height=7, state="disabled", bg="#111", fg="#ddd", font=("Consolas", 9))
         self.logbox.pack(side="bottom", fill="x", padx=10, pady=4)
@@ -1996,12 +2029,12 @@ class App:
     def build_settings(self, parent, dark=False):
         """ВСЕ настройки программы. Одно и то же строится в главном окне и в меню по F10 — меню единое."""
         V = SettingsView()
-        fb = ttk.Frame(parent)
+        fb = Flow(parent)
         fb.pack(fill="x", padx=10, pady=(8, 2))
         Btn(fb, kind="green", text="Открыть видео/аудио файл (проигрыватель с непрерывным переводом)", command=self.pick_file).pack(side="left", padx=2)
         Btn(fb, kind="blue", text="Открыть ссылку…", command=self.pick_url).pack(side="left", padx=2)
         Btn(fb, kind="navy", text="⚙ Настройки", command=lambda: self.open_gear(parent.master.master)).pack(side="left", padx=2)
-        fb2 = ttk.Frame(parent)
+        fb2 = Flow(parent)
         fb2.pack(fill="x", padx=10, pady=(2, 2))
         Btn(fb2, kind="red", text="Выключить перевод (Esc)", command=self.stop).pack(side="left", padx=2)
         Btn(fb2, kind="orange", text="Перезапустить программу (двойное F10)", command=self.restart_program).pack(side="left", padx=2)
@@ -2028,7 +2061,7 @@ class App:
         V.br_entry.pack(side="left", fill="x", expand=True)
         V.br_entry.bind("<Return>", lambda e: self.browser_open(V.br_entry.get()))
         Btn(rowe, kind="green", text="Enter ↵", width=8, command=lambda: self.browser_open(V.br_entry.get())).pack(side="left", padx=(4, 0))
-        fb3 = ttk.Frame(parent)
+        fb3 = Flow(parent)
         fb3.pack(fill="x", padx=10, pady=2)
         def br_paste():
             try:
