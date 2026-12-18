@@ -486,8 +486,10 @@ class Engine:
         tts = Tts()
         try:
             self.app.ui(self.app.subs.show, "Video Translation: загрузка моделей…")
+            self.app.ui(self.app.banner.status, "⏳ Подождите: загружаю модели распознавания и перевода в память (первый раз — до минуты). Скоро начнётся перевод")
             HUB.load(CFG["whisper"], int(CFG["threads"]))
             self.app.ui(self.app.subs.hide)
+            self.app.ui(self.app.banner.status, "✅ Модели загружены — сейчас начнётся подгрузка видео")
         except Exception as e:
             self.app.fail("загрузка моделей", e)
             return
@@ -812,7 +814,7 @@ class Engine:
                             time.sleep(0.15)
                         self.wait(0.3)
                     else:
-                        app.ui(app.banner_idle)
+                        app.ui(app.banner.status, "🔄 %s — подгрузка начинается заново, подождите" % str(r).capitalize())
                         self.wait(0.3)
         finally:
             self.own_pause = False
@@ -870,8 +872,9 @@ class Engine:
             if pos >= p0 + block or t_play > block / 1000.0 * 2 + 30:
                 break
             pct = max(0, min(100, int((pos - p0) * 100 / block)))
-            app.ui(app.banner.status, "Непрерывный перевод: подгрузка %d %% %s" % (
-                pct, "(оригинал слышно один раз)" if first else "(без звука, перевод — в субтитрах)"))
+            left_s = max(0, int((p0 + block - pos) / 1000))
+            app.ui(app.banner.status, "⏳ Подождите, скоро начнётся перевод · подгрузка %d %% · осталось ≈ %d с · %s" % (
+                pct, left_s, "оригинал слышно один раз" if first else "видео идёт без звука"))
             if muted and not unmuted and pos - p0 > 6000 and self.loud_prep == 0:
                 app.master.set(False)                              # без звука запись ничего не слышит — включаем
                 unmuted = True
@@ -883,6 +886,7 @@ class Engine:
         limit = 1800.0                                             # без короткого лимита: модель любая, просто дольше
         held_wait = False
         hinted = False
+        peak = 0
         while alive() and time.time() - t0 < limit:
             with self.plock:
                 left = self.pending
@@ -896,7 +900,9 @@ class Engine:
             r = watch()
             if r:
                 raise Restart(r)
-            app.ui(app.banner.status, "Непрерывный перевод: перевожу отрезок, осталось фраз: %d" % left)
+            peak = max(peak, left)
+            done_pct = int((peak - left) * 100 / peak) if peak else 0
+            app.ui(app.banner.status, "⏸ Видео на паузе — так надо: перевожу отрезок · готово %d %% · осталось фраз: %d · подождите" % (done_pct, left))
             if not hinted and time.time() - t0 > 20:               # распознавание медленнее речи: предлагаем другую модель (сами не меняем)
                 hinted = True
                 app.ui(app.show_model_help, True)
@@ -912,10 +918,11 @@ class Engine:
             self.guard(3.0)
             self.own_pause = False
             media.play()
-        app.ui(app.banner_idle)
+        app.ui(app.banner.status, "▶ Подгрузка завершена — возвращаюсь к началу отрезка, сейчас пойдёт перевод")
         # --- 3. показ с переводом; фразы, которые ещё доделываются, берутся по мере готовности
         t_play, last, shown = 0.0, time.time(), None
         line, held, held_t = SpeechLine(app, tts), False, 0.0
+        app.ui(app.banner.status, "▶ Идёт перевод (голос и субтитры)")
         while alive():
             now = time.time()
             st = media.info()
@@ -942,6 +949,7 @@ class Engine:
                     self.guard(2.0)
                     self.own_pause = True
                     media.pause()
+                    app.ui(app.banner.status, "⏸ Короткая пауза: жду, пока договорит фразу перевода")
                 elif now - held_t > 40:
                     tts.stop_now()
                     line.q.clear()
@@ -950,6 +958,7 @@ class Engine:
                 self.guard(3.0)
                 self.own_pause = False
                 media.play()
+                app.ui(app.banner.status, "▶ Идёт перевод (голос и субтитры)")
             if line.current is not None and not tts.busy() and not line.q and pos > line.current.end + 300:
                 app.ui(app.subs.hide)
                 line.current = None
@@ -959,6 +968,7 @@ class Engine:
             self.guard(3.0)
             self.own_pause = False
             media.play()
+        app.ui(app.banner.status, "✔ Отрезок переведён — договариваю, затем подгружаю следующий")
         line.drain(self.halt, 25)                                  # договорить всё, что накопилось, пока видео идёт дальше
         app.ui(app.subs.hide)
         app.muter.restore()
@@ -1121,7 +1131,8 @@ class Banner:
         w.configure(bg="black")
         self.hint = tk.Label(w, text="", fg="white", bg="black", font=("Segoe UI", 14, "bold"), padx=18, pady=6)
         self.hint.pack()
-        self.stat = tk.Label(w, text="", fg="#ffd400", bg="black", font=("Segoe UI", 12, "bold"), padx=18, pady=2)
+        self.stat = tk.Label(w, text="", fg="#ffd400", bg="black", font=("Segoe UI", 12, "bold"), padx=18, pady=2,
+                            wraplength=max(500, w.winfo_screenwidth() - 160), justify="center")
         w.withdraw()
         w.update_idletasks()
         exstyle(w, True)
