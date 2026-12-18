@@ -455,7 +455,7 @@ class App:
                 pass
         ttk.Checkbutton(w, text="Приостанавливать видео, пока фраза не договорит", variable=v1, command=apply).pack(anchor="w", padx=14, pady=(8, 0))
         ttk.Checkbutton(w, text="Показывать это окно, когда голос не успевает", variable=v2, command=apply).pack(anchor="w", padx=14)
-        ttk.Button(w, text="Готово", command=close).pack(pady=10)
+        Btn(w, kind="green", text="Готово", command=close).pack(pady=10)
         w.protocol("WM_DELETE_WINDOW", close)
         try:
             w.update_idletasks()
@@ -514,8 +514,8 @@ class App:
                 pass
         row = ttk.Frame(w)
         row.pack(pady=10)
-        ttk.Button(row, text="Выбрать эту модель", command=apply).pack(side="left", padx=4)
-        ttk.Button(row, text="Оставить как есть", command=close).pack(side="left", padx=4)
+        Btn(row, kind="green", text="Выбрать эту модель", command=apply).pack(side="left", padx=4)
+        Btn(row, text="Оставить как есть", command=close).pack(side="left", padx=4)
         w.protocol("WM_DELETE_WINDOW", close)
         try:
             w.update_idletasks()
@@ -885,12 +885,14 @@ class App:
 
     def _build_main(self):
         r = self.root
+        self.banner_bar = BannerBar(r)                             # золотая надпись + знак PANACEA UNIVERSAL
+        self.banner_bar.pack(side="top", fill="x")
         top = tk.Frame(r)
         top.pack(side="top", fill="x", padx=10, pady=6)
         self.status = tk.Label(top, text="Нажмите F10, когда модели скачаны.", anchor="w", justify="left",
                                wraplength=520, font=("Segoe UI", 10, "bold"))
         self.status.pack(side="left", fill="x", expand=True)
-        ttk.Button(top, text="Полное закрытие программы", command=self.full_close).pack(side="right", padx=4)
+        Btn(top, kind="navy", text="Полное закрытие программы", command=self.full_close).pack(side="right", padx=4)
         ttk.Label(r, text="F10: включить · ещё раз: показать/убрать окно · Esc: выключить · два раза подряд: перезапуск программы").pack(side="bottom", pady=3)
         self.logbox = tk.Text(r, height=7, state="disabled", bg="#111", fg="#ddd", font=("Consolas", 9))
         self.logbox.pack(side="bottom", fill="x", padx=10, pady=4)
@@ -903,13 +905,13 @@ class App:
         V = SettingsView()
         fb = ttk.Frame(parent)
         fb.pack(fill="x", padx=10, pady=(8, 2))
-        ttk.Button(fb, text="Открыть видео/аудио файл (проигрыватель с непрерывным переводом)", command=self.pick_file).pack(side="left", padx=2)
-        ttk.Button(fb, text="Открыть ссылку…", command=self.pick_url).pack(side="left", padx=2)
-        ttk.Button(fb, text="Установить расширение для браузера", command=self.install_extension).pack(side="left", padx=2)
+        Btn(fb, kind="green", text="Открыть видео/аудио файл (проигрыватель с непрерывным переводом)", command=self.pick_file).pack(side="left", padx=2)
+        Btn(fb, kind="blue", text="Открыть ссылку…", command=self.pick_url).pack(side="left", padx=2)
+        Btn(fb, kind="purple", text="Установить расширение для браузера", command=self.install_extension).pack(side="left", padx=2)
         fb2 = ttk.Frame(parent)
         fb2.pack(fill="x", padx=10, pady=(2, 2))
-        ttk.Button(fb2, text="Выключить перевод (Esc)", command=self.stop).pack(side="left", padx=2)
-        ttk.Button(fb2, text="Перезапустить программу (двойное F10)", command=self.restart_program).pack(side="left", padx=2)
+        Btn(fb2, kind="red", text="Выключить перевод (Esc)", command=self.stop).pack(side="left", padx=2)
+        Btn(fb2, kind="orange", text="Перезапустить программу (двойное F10)", command=self.restart_program).pack(side="left", padx=2)
 
         ttk.Label(parent, text="F10 в обычном браузере (Chrome, Edge…): видео встаёт на паузу, ссылка копируется и открывается во встроенном окне Babelo, "
                                "перевод включается в выбранном режиме. F10 в окне Babelo — окно настроек.", wraplength=480, justify="left").pack(anchor="w", padx=12, pady=(8, 0))
@@ -926,7 +928,7 @@ class App:
             save_settings()
         ttk.Checkbutton(parent, text="Запускать вместе с Windows (сразу в значок возле часов)", variable=V.v_autostart,
                         command=os_opts).pack(anchor="w", padx=12)
-        ttk.Button(parent, text="Создать ярлыки (рабочий стол, меню «Пуск»)", command=self.make_shortcuts).pack(anchor="w", padx=12, pady=2)
+        Btn(parent, text="Создать ярлыки (рабочий стол, меню «Пуск»)", command=self.make_shortcuts).pack(anchor="w", padx=12, pady=2)
 
         # --- встроенный браузер: окно Chrome/Edge со своим профилем Babelo, под управлением программы
         ttk.Label(parent, text="Встроенный браузер Babelo", font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=12, pady=(10, 0))
@@ -937,7 +939,7 @@ class App:
         V.br_entry = ttk.Entry(rowe)
         V.br_entry.pack(side="left", fill="x", expand=True)
         V.br_entry.bind("<Return>", lambda e: self.browser_open(V.br_entry.get()))
-        ttk.Button(rowe, text="Enter ↵", width=8, command=lambda: self.browser_open(V.br_entry.get())).pack(side="left", padx=(4, 0))
+        Btn(rowe, kind="green", text="Enter ↵", width=8, command=lambda: self.browser_open(V.br_entry.get())).pack(side="left", padx=(4, 0))
         fb3 = ttk.Frame(parent)
         fb3.pack(fill="x", padx=10, pady=2)
         def br_paste():
@@ -947,10 +949,10 @@ class App:
                 text = ""
             V.br_entry.delete(0, "end")
             V.br_entry.insert(0, text)
-        ttk.Button(fb3, text="Вставить", command=br_paste).pack(side="left", padx=2)
-        ttk.Button(fb3, text="Открыть / Найти в Google", command=lambda: self.browser_open(V.br_entry.get())).pack(side="left", padx=2)
-        ttk.Button(fb3, text="Найти на YouTube", command=lambda: self.browser_open(V.br_entry.get(), "youtube")).pack(side="left", padx=2)
-        ttk.Button(fb3, text="Закрыть браузер", command=self.browser.close).pack(side="left", padx=2)
+        Btn(fb3, text="Вставить", command=br_paste).pack(side="left", padx=2)
+        Btn(fb3, kind="blue", text="Открыть / Найти в Google", command=lambda: self.browser_open(V.br_entry.get())).pack(side="left", padx=2)
+        Btn(fb3, kind="red", text="Найти на YouTube", command=lambda: self.browser_open(V.br_entry.get(), "youtube")).pack(side="left", padx=2)
+        Btn(fb3, text="Закрыть браузер", command=self.browser.close).pack(side="left", padx=2)
 
         def br_combo(title, pairs, key):
             ttk.Label(parent, text=title).pack(anchor="w", padx=12)
@@ -994,7 +996,7 @@ class App:
         rowa.pack(fill="x", padx=12, pady=(0, 3))
         V.ad_info = ttk.Label(rowa, text=ADBLOCK.info, wraplength=330, justify="left")
         V.ad_info.pack(side="left", fill="x", expand=True)
-        ttk.Button(rowa, text="Обновить фильтры", command=lambda: threading.Thread(target=lambda: ADBLOCK.load(True),
+        Btn(rowa, text="Обновить фильтры", command=lambda: threading.Thread(target=lambda: ADBLOCK.load(True),
                                                                                     daemon=True).start()).pack(side="left", padx=(4, 0))
         ttk.Label(parent, text="Папка для скачанных файлов по умолчанию (пусто — «Загрузки»):").pack(anchor="w", padx=12)
         rowd = ttk.Frame(parent)
@@ -1015,7 +1017,7 @@ class App:
                 br_dir_save()
         V.br_dir.bind("<FocusOut>", br_dir_save)
         V.br_dir.bind("<Return>", br_dir_save)
-        ttk.Button(rowd, text="Выбрать…", command=br_dir_pick).pack(side="left", padx=(4, 0))
+        Btn(rowd, text="Выбрать…", command=br_dir_pick).pack(side="left", padx=(4, 0))
         ttk.Label(parent, text="Стартовая страница браузера:").pack(anchor="w", padx=12)
         V.br_home = ttk.Entry(parent)
         V.br_home.insert(0, CFG.get("br_home", "https://www.google.com"))

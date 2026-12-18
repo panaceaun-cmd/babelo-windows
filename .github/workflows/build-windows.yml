@@ -16,8 +16,10 @@ jobs:
         run: |
           if (Test-Path src) {
             $t = ""
-            foreach ($f in (Get-ChildItem src -Filter "babelo_part*.py" | Sort-Object Name)) {
-              $t += [System.IO.File]::ReadAllText($f.FullName, [System.Text.Encoding]::UTF8)
+            $names = @((Get-ChildItem src -Filter "babelo_part*.py").Name)
+            [Array]::Sort($names, [StringComparer]::Ordinal)
+            foreach ($n in $names) {
+              $t += [System.IO.File]::ReadAllText((Join-Path (Resolve-Path src) $n), [System.Text.Encoding]::UTF8)
             }
             [System.IO.File]::WriteAllText((Join-Path $PWD "babelo.py"), $t, (New-Object System.Text.UTF8Encoding($false)))
             Write-Host ("babelo.py assembled: " + (Get-Item babelo.py).Length + " bytes")

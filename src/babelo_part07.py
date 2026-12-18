@@ -41,8 +41,8 @@
             save_settings()
         ttk.Checkbutton(parent, text="Приостанавливать видео, пока фраза не договорит (голос не перебивается)",
                         variable=V.v_pause_speech, command=ps_opt).pack(anchor="w", padx=12)
-        ttk.Button(parent, text="Не успевает озвучивать", command=self.show_speed_help).pack(anchor="w", padx=12, pady=2)
-        ttk.Button(parent, text="Не успевает распознавать", command=self.show_model_help).pack(anchor="w", padx=12, pady=2)
+        Btn(parent, text="Не успевает озвучивать", command=self.show_speed_help).pack(anchor="w", padx=12, pady=2)
+        Btn(parent, text="Не успевает распознавать", command=self.show_model_help).pack(anchor="w", padx=12, pady=2)
         V.refresh_controls = lambda: (base_refresh(), V.v_pause_speech.set(bool(CFG.get("pause_speech", False))))
         V.v_esc = tk.BooleanVar(value=bool(CFG.get("esc_stops", True)))
 
@@ -86,12 +86,12 @@
         te.bind("<FocusOut>", save_token)
         bar = ttk.Frame(parent)
         bar.pack(fill="x", padx=8, pady=8)
-        ttk.Button(bar, text="Скачать модели", command=self.download).pack(side="left", padx=4)
-        ttk.Button(bar, text="Отмена загрузки", command=lambda: self.dl_cancel.set()).pack(side="left", padx=4)
-        V.btn_update = ttk.Button(bar, text="Проверить обновления", command=self.on_update_btn)
+        Btn(bar, kind="green", text="Скачать модели", command=self.download).pack(side="left", padx=4)
+        Btn(bar, kind="red", text="Отмена загрузки", command=lambda: self.dl_cancel.set()).pack(side="left", padx=4)
+        V.btn_update = Btn(bar, kind="gold", text="Проверить обновления", command=self.on_update_btn)
         V.btn_update.pack(side="left", padx=4)
-        ttk.Button(bar, text="Обновить из файла…", command=self.update_from_file).pack(side="left", padx=4)
-        ttk.Button(bar, text="Проверить голос", command=self.test_voice).pack(side="left", padx=4)
+        Btn(bar, text="Обновить из файла…", command=self.update_from_file).pack(side="left", padx=4)
+        Btn(bar, kind="blue", text="Проверить голос", command=self.test_voice).pack(side="left", padx=4)
         if dark:
             restyle(parent)
         enable_clipboard_all(parent, self.root)
