@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Video Translation — связь браузера с программой",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "Соединяет программу Video Translation с видео в браузере: субтитры вперёд и точная перемотка. Меню и настройки — в программе (F10).",
   "permissions": [
     "storage"

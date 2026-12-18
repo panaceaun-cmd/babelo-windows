@@ -432,15 +432,44 @@ def browser_inject_script():
     return ("window.__babeloBuiltin = true;\n(function(){\n" + BROWSER_SHIM.replace("__EXTVER__", ext_version()) + "\n" +
             rd("core.js") + "\n" + rd("content_main.js") + "\n" + ads + rd("content.js") + "\n})();")
 
+# Браузеры на движке Chromium: все умеют то же управление по протоколу отладки, что и Chrome/Edge
+BROWSER_RELS = {
+    "chrome": [r"Google\Chrome\Application\chrome.exe"],
+    "edge": [r"Microsoft\Edge\Application\msedge.exe"],
+    "brave": [r"BraveSoftware\Brave-Browser\Application\brave.exe"],
+    "vivaldi": [r"Vivaldi\Application\vivaldi.exe"],
+    "opera": [r"Programs\Opera\opera.exe", r"Opera\opera.exe", r"Programs\Opera GX\opera.exe"],
+    "yandex": [r"Yandex\YandexBrowser\Application\browser.exe"],
+    "chromium": [r"Chromium\Application\chrome.exe"],
+}
+
+def _exe_from_registry(exe_name):
+    try:
+        import winreg
+        for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+            try:
+                with winreg.OpenKey(root, "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\" + exe_name) as k:
+                    path = winreg.QueryValue(k, None)
+                    if path and os.path.exists(path):
+                        return path
+            except OSError:
+                continue
+    except Exception:
+        pass
+    return None
+
 def find_browser_exe(which="auto"):
-    rels = {"chrome": r"Google\Chrome\Application\chrome.exe", "edge": r"Microsoft\Edge\Application\msedge.exe"}
-    order = ["chrome", "edge"] if which in ("auto", "chrome") else ["edge", "chrome"]
-    if which in ("chrome", "edge"):
-        order = [which] + [x for x in order if x != which]          # выбранный первым, второй — запасной
+    names = list(BROWSER_RELS)
+    order = [which] + [x for x in names if x != which] if which in BROWSER_RELS else names    # выбранный первым, остальные — запасные
+    bases = (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"), os.environ.get("LOCALAPPDATA"))
     for name in order:
-        for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"), os.environ.get("LOCALAPPDATA")):
-            if base and os.path.exists(os.path.join(base, rels[name])):
-                return os.path.join(base, rels[name])
+        for rel in BROWSER_RELS[name]:
+            for base in bases:
+                if base and os.path.exists(os.path.join(base, rel)):
+                    return os.path.join(base, rel)
+        reg = _exe_from_registry(os.path.basename(BROWSER_RELS[name][0]))
+        if reg and name != "chromium":
+            return reg
     return None
 
 def normalize_url(text, search="google"):
@@ -553,8 +582,11 @@ def video_key(url):
     import urllib.parse
     u = urllib.parse.urlparse(url or "")
     key = "%s://%s%s" % (u.scheme, u.netloc, u.path)
-    if (u.hostname or "").endswith("youtube.com"):
-        key += "?v=" + ((urllib.parse.parse_qs(u.query).get("v") or [""])[0])
+    q = urllib.parse.parse_qs(u.query)
+    for name in ("v", "fbid", "story_fbid", "video_id", "reel_id"):          # YouTube, Facebook Watch и др.: видео задаёт параметр в адресе
+        if q.get(name):
+            key += "?%s=%s" % (name, q[name][0])
+            break
     return key
 
 class PageConn(threading.Thread):
@@ -770,7 +802,7 @@ class BuiltinBrowser:
             return
         exe = find_browser_exe(CFG.get("br_which", "auto"))
         if not exe:
-            raise RuntimeError("не найден Google Chrome или Microsoft Edge (нужен один из них)")
+            raise RuntimeError("не найден браузер на движке Chromium: Chrome, Edge, Brave, Opera, Vivaldi или Яндекс.Браузер (нужен один из них)")
         install_extension_files()
         self._script = None
         import socket

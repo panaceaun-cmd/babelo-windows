@@ -988,7 +988,8 @@ TEXT_SRC = [("auto", "Авто: субтитры видео, а если их н
             ("captions", "Только субтитры видео (нужно расширение в браузере)"), ("sound", "Только распознавание звука")]
 BR_MODES = [("full", "Полный браузер: вкладки, адресная строка, закладки, загрузки (как Chrome)"),
             ("app", "Компактное окно: только страница")]
-BR_WHICH = [("auto", "Авто: Google Chrome, а если его нет — Microsoft Edge"), ("chrome", "Google Chrome"), ("edge", "Microsoft Edge")]
+BR_WHICH = [("auto", "Авто: любой найденный (Chrome, Edge, Brave, Opera, Vivaldi, Яндекс)"), ("chrome", "Google Chrome"), ("edge", "Microsoft Edge"),
+            ("brave", "Brave"), ("opera", "Opera / Opera GX"), ("vivaldi", "Vivaldi"), ("yandex", "Яндекс.Браузер"), ("chromium", "Chromium")]
 MODES = [("continuous", "Непрерывный: сначала подгрузка, потом только перевод"),
          ("interrupted", "Прерывистый: оригинал, потом тот же отрывок с переводом")]
 SUBS = [("off", "Не показывать субтитры"), ("translated", "Переведённые субтитры"),

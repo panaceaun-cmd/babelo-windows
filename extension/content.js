@@ -17,16 +17,24 @@
   const TAB = (window.__babeloBuiltin ? "bi-" : "") + Math.random().toString(36).slice(2) + Date.now().toString(36);
   function videoKey() {
     let id = location.origin + location.pathname;
-    if (/(^|\.)youtube\.com$/.test(location.hostname)) id += "?v=" + (new URL(location.href).searchParams.get("v") || "");
+    const q = new URL(location.href).searchParams;
+    for (const k of ["v", "fbid", "story_fbid", "video_id", "reel_id"]) {   // YouTube, Facebook Watch и др.: видео задаёт параметр
+      if (q.get(k)) { id += "?" + k + "=" + q.get(k); break; }
+    }
     return id;
   }
   function pickVideo() {
-    let best = null, area = 0, any = null;
+    // Ленты TikTok, Instagram Reels, Facebook: на странице много <video>, играет одно — то, что видно на экране.
+    let best = null, score = 0, any = null;
+    const vw = window.innerWidth || 0, vh = window.innerHeight || 0;
     for (const v of document.querySelectorAll("video")) {
       if (v.readyState === 0 && v.paused) continue;
       if (!any) any = v;
       const r = v.getBoundingClientRect();
-      if (r.width * r.height > area) { area = r.width * r.height; best = v; }
+      const w = Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0));
+      const h = Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0));
+      const s = (w * h) * (v.paused ? 1 : 4) + (v.paused ? 0 : 1);   // что видно на экране и играет — важнее всего
+      if (s > score) { score = s; best = v; }
     }
     return best || any;                       // в фоновой вкладке размеры могут быть нулевыми
   }
