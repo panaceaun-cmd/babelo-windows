@@ -1775,16 +1775,16 @@ class BannerBar(tk.Label):
     """Золотая надпись «Video Translation» на красном баннере со знаком PANACEA UNIVERSAL: подгоняется под ширину окна."""
     def __init__(self, parent):
         super().__init__(parent, bd=0, bg="#c8101a")
-        self._src, self._w, self._job, self._ph = None, 0, None, None
+        self._src, self._bw, self._job, self._ph = None, 0, None, None
         try:
             from PIL import Image
             self._src = Image.open(io.BytesIO(base64.b64decode("".join(BANNER_PNG_B64)))).convert("RGB")
         except Exception as e:
             log("баннер: %s" % e)
-        self.bind("<Configure>", self._cfg)
+        self.bind("<Configure>", self._on_size)
 
-    def _cfg(self, e):
-        if self._src is None or abs(e.width - self._w) < 3 or e.width < 100:
+    def _on_size(self, e):
+        if self._src is None or abs(e.width - self._bw) < 3 or e.width < 100:
             return
         if self._job:
             self.after_cancel(self._job)
@@ -1793,7 +1793,7 @@ class BannerBar(tk.Label):
     def _render(self, width):
         try:
             from PIL import Image, ImageTk
-            self._w = width
+            self._bw = width
             h = max(40, int(self._src.height * width / self._src.width))
             self._ph = ImageTk.PhotoImage(self._src.resize((width, h), Image.LANCZOS))
             self.config(image=self._ph)
