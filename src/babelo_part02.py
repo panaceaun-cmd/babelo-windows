@@ -923,6 +923,8 @@ class Engine:
         t_play, last, shown = 0.0, time.time(), None
         line, held, held_t = SpeechLine(app, tts), False, 0.0
         app.ui(app.banner.status, "▶ Идёт перевод (голос и субтитры)")
+        atmo = bool(CFG.get("atmosphere", True))                   # звуки видео (музыка, шум) звучат, пока никто не говорит
+        orig_off, toggled = True, 0.0                              # оригинал сейчас выключен (muter.mute() выше)
         while alive():
             now = time.time()
             st = media.info()
@@ -935,6 +937,14 @@ class Engine:
             pos = media.position_ms()
             if pos is None or pos >= p0 + block or t_play > block / 1000.0 * 2 + 30:
                 break
+            if atmo and now - toggled > 0.4:
+                talking = line.busy() or any(it.start - 350 <= pos <= it.end + 500 for it in list(self.items))
+                if talking and not orig_off:
+                    app.muter.mute()                              # говорит человек в видео или голос перевода — оригинал выключен
+                    orig_off, toggled = True, now
+                elif not talking and orig_off:
+                    app.muter.restore()                           # пауза в речи — слышна атмосфера видео
+                    orig_off, toggled = False, now
             for it in sorted(list(self.items), key=lambda x: x.start):
                 if id(it) in self.spoken or pos < it.start - 250:
                     continue
@@ -969,6 +979,8 @@ class Engine:
             self.own_pause = False
             media.play()
         app.ui(app.banner.status, "✔ Отрезок переведён — договариваю, затем подгружаю следующий")
+        if atmo and not orig_off:
+            app.muter.mute()                                       # договаривающий голос перевода — без оригинала
         line.drain(self.halt, 25)                                  # договорить всё, что накопилось, пока видео идёт дальше
         app.ui(app.subs.hide)
         app.muter.restore()

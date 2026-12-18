@@ -123,7 +123,7 @@
                                        "(Язык, голос и скачанные модели не меняются.)", parent=self.root):
                 return
             for k in ("pause_s", "repeats", "block_sec", "phrase_sec", "pause_ms", "speed", "volume", "sub_size", "threads",
-                      "pause_speech", "speed_hint", "esc_stops", "br_auto", "br_bar2", "br_remember", "br_ask_dir",
+                      "pause_speech", "speed_hint", "atmosphere", "esc_stops", "br_auto", "br_bar2", "br_remember", "br_ask_dir",
                       "br_adblock", "br_adv", "theme", "dark"):
                 if k in DEFAULTS:
                     CFG[k] = DEFAULTS[k]
@@ -175,6 +175,13 @@
             save_settings()
         ttk.Checkbutton(parent, text="Приостанавливать видео, пока фраза не договорит (голос не перебивается)",
                         variable=G.v_pause_speech, command=ps_opt).pack(anchor="w", padx=12, pady=(6, 0))
+        G.v_atmo = tk.BooleanVar(value=bool(CFG.get("atmosphere", True)))
+
+        def atmo_opt():
+            CFG["atmosphere"] = bool(G.v_atmo.get())
+            save_settings()
+        ttk.Checkbutton(parent, text="Оставлять звуки видео (музыку, шум, атмосферу), когда в видео никто не говорит",
+                        variable=G.v_atmo, command=atmo_opt).pack(anchor="w", padx=12, pady=(2, 0))
         Btn(parent, text="Не успевает озвучивать", command=self.show_speed_help).pack(anchor="w", padx=12, pady=2)
         Btn(parent, text="Не успевает распознавать", command=self.show_model_help).pack(anchor="w", padx=12, pady=2)
         G.v_esc = tk.BooleanVar(value=bool(CFG.get("esc_stops", True)))
