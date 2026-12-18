@@ -281,6 +281,7 @@ class Engine:
         self.guard_until = 0.0             # до этого момента свои команды плееру не считаем действиями пользователя
         self.spoken = set()
         self.silent_prep = False
+        self.own_pause = False             # видео на паузе по команде самой программы (ждём распознавание) — это НЕ пауза пользователя
         self.hold = threading.Event()      # видео поставил на паузу пользователь: перевод ждёт
         self.halt = AnyEvent(self.stop_evt, self.hold)
         self.autoplay = True               # при включении перевода видео запускается само (один раз)
@@ -319,7 +320,7 @@ class Engine:
                     time.sleep(0.12)
                     continue
                 playing = st["playing"]
-                if playing or time.time() < self.guard_until or time.time() < self.ad_until:
+                if playing or self.own_pause or time.time() < self.guard_until or time.time() < self.ad_until:
                     off_since = None
                 elif off_since is None:
                     off_since = time.time()
@@ -798,6 +799,7 @@ class Engine:
                     first = False                                  # дальше отрезки идут подряд: оригинал больше не слышен
                 except Restart as r:
                     log("непрерывный режим: %s — подгрузка начинается заново" % r)
+                    self.own_pause = False
                     first, next_start = True, None
                     tts.stop_now()
                     app.muter.restore()
@@ -813,6 +815,7 @@ class Engine:
                         app.ui(app.banner_idle)
                         self.wait(0.3)
         finally:
+            self.own_pause = False
             app.master.set(False)
             app.muter.restore()
             tts.stop_now()
@@ -888,6 +891,7 @@ class Engine:
             if not held_wait:
                 held_wait = True
                 self.guard(3.0)
+                self.own_pause = True
                 media.pause()
             r = watch()
             if r:
@@ -906,6 +910,7 @@ class Engine:
             raise RuntimeError("перемотка видео не сработала: вернуться к началу отрезка не удалось")
         if held_wait:
             self.guard(3.0)
+            self.own_pause = False
             media.play()
         app.ui(app.banner_idle)
         # --- 3. показ с переводом; фразы, которые ещё доделываются, берутся по мере готовности
@@ -935,13 +940,15 @@ class Engine:
                 if not held:
                     held, held_t = True, now
                     self.guard(2.0)
+                    self.own_pause = True
                     media.pause()
                 elif now - held_t > 40:
                     tts.stop_now()
                     line.q.clear()
             elif held and not over:
                 held = False
-                self.guard(2.0)
+                self.guard(3.0)
+                self.own_pause = False
                 media.play()
             if line.current is not None and not tts.busy() and not line.q and pos > line.current.end + 300:
                 app.ui(app.subs.hide)
@@ -949,7 +956,8 @@ class Engine:
             time.sleep(0.03)
         self.stats["spoken"] += len(self.spoken)
         if held:
-            self.guard(2.0)
+            self.guard(3.0)
+            self.own_pause = False
             media.play()
         line.drain(self.halt, 25)                                  # договорить всё, что накопилось, пока видео идёт дальше
         app.ui(app.subs.hide)
