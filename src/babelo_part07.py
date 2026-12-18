@@ -86,6 +86,12 @@
         te.bind("<FocusOut>", save_token)
         bar = ttk.Frame(parent)
         bar.pack(fill="x", padx=8, pady=8)
+        V.v_autoupd = tk.BooleanVar(value=bool(CFG.get("auto_update", True)))
+        def save_autoupd():
+            CFG["auto_update"] = bool(V.v_autoupd.get())
+            save_settings()
+        ttk.Checkbutton(parent, text="Обновлять программу автоматически (проверка при запуске и каждые 6 часов; ставится, когда перевод выключен)",
+                        variable=V.v_autoupd, command=save_autoupd).pack(anchor="w", padx=12, pady=(8, 0))
         Btn(bar, kind="green", text="Скачать модели", command=self.download).pack(side="left", padx=4)
         Btn(bar, kind="red", text="Отмена загрузки", command=lambda: self.dl_cancel.set()).pack(side="left", padx=4)
         V.btn_update = Btn(bar, kind="gold", text="Проверить обновления", command=self.on_update_btn)
@@ -294,8 +300,23 @@
                     self.ui(self.set_status, "Не удалось проверить обновления: %s" % e)
         threading.Thread(target=run, daemon=True).start()
 
+    def _auto_update_tick(self):
+        """Раз в 6 часов тихо проверяет, не вышла ли новая версия (если включено «Обновлять автоматически»)."""
+        try:
+            if CFG.get("auto_update", True):
+                self.check_updates(True)
+        finally:
+            self.root.after(6 * 3600 * 1000, self._auto_update_tick)
+
     def offer_update(self, build, asset, silent):
         self.pending_update = (build, asset)
+        if silent and CFG.get("auto_update", True) and self.engine is None and getattr(sys, "frozen", False) and CFG.get("auto_try") != build:
+            CFG["auto_try"] = build                                  # одну и ту же сборку автоматически пробуем один раз (защита от цикла)
+            save_settings()
+            self.set_status("Вышла новая версия (сборка %d). Обновляюсь автоматически…" % build)
+            self.vset("btn_update", text="Устанавливаю сборку %d…" % build)
+            self.install_update()                                   # перевод выключен — ставим без вопросов
+            return
         self.vset("btn_update", text="Установить обновление (сборка %d)" % build)
         self.set_status("Вышла новая версия (сборка %d, у вас %d). Нажмите «Установить обновление»." % (build, APP_BUILD))
         if silent and self.root.state() != "withdrawn" and self.engine is None:

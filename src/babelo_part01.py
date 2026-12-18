@@ -17,7 +17,7 @@ if os.name != "nt":
     print("Video Translation работает только в Windows")
     sys.exit(1)
 
-APP_VERSION = "2026-12-18.05"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
+APP_VERSION = "2026-12-18.06"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
 
 
 def _overlay_bootstrap():
@@ -123,7 +123,7 @@ DEFAULTS = {"target": "ru", "source": "auto", "whisper": "small", "phrase_sec": 
             "br_home": "https://www.google.com", "br_auto": True, "br_remember": True,
             "br_mode": "full", "br_which": "auto", "br_search": "google", "br_ask_dir": True, "br_dl_dir": "",
             "br_adblock": True, "br_adv": True, "voice_by": {}, "geom": {}, "pause_speech": False, "speed_hint": True,
-            "autostart": True, "br_bar2": False, "shortcuts_done": False}
+            "autostart": True, "auto_update": True, "br_bar2": False, "shortcuts_done": False}
 
 # ---------------------------------------------------------------- журнал и настройки
 LOG_LINES = []

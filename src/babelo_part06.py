@@ -234,7 +234,8 @@ class App:
         self._build_main()
         self.refresh_models_state()
         self.root.after(1000, self._tick)
-        self.root.after(4000, lambda: self.check_updates(True))      # тихая проверка обновлений при запуске
+        self.root.after(4000, lambda: self.check_updates(True))
+        self.root.after(6 * 3600 * 1000, self._auto_update_tick)      # тихая проверка обновлений при запуске
         self.root.after(9000, self._maybe_prompt_ext)
         self.root.after(1500, self._bridge_watch)
         self.root.after(6000, self._local_scan)
