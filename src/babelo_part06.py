@@ -1697,9 +1697,9 @@ class App:
                 ok = create_shortcuts()
                 CFG["shortcuts_done"] = True
                 save_settings()
-                self.ui(self.set_status, "Ярлыки Video Translation созданы: рабочий стол и меню «Пуск». Чтобы закрепить на панели задач: "
-                                         "правая кнопка на значке Video Translation внизу экрана → «Закрепить на панели задач»." if ok else
-                                         "Ярлыки создаются только в собранной программе (Babelo.exe).")
+                self.ui(self.set_status, "Ярлыки Super Translation Panacea созданы: рабочий стол и меню «Пуск». Чтобы закрепить на панели задач: "
+                                         "правая кнопка на значке Super Translation Panacea внизу экрана → «Закрепить на панели задач»." if ok else
+                                         "Ярлыки создаются только в собранной программе (Super Translation Panacea.exe).")
             except Exception as e:
                 self.ui(self.set_status, "Ярлыки не созданы: %s" % e)
                 log(traceback.format_exc())

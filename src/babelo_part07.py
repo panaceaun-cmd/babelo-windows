@@ -451,7 +451,7 @@
 
     def install_update(self):
         if not getattr(sys, "frozen", False):
-            self.set_status("Обновление работает только в собранной программе Babelo.exe.")
+            self.set_status("Обновление работает только в собранной программе (Super Translation Panacea.exe).")
             return
         if self.engine is not None:
             self.set_status("Сначала выключите перевод (Esc или кнопка «Выключить перевод»), потом обновляйте.")
@@ -535,6 +535,58 @@
     def run(self):
         self.root.mainloop()
 
+NEW_EXE = "Super Translation Panacea.exe"
+
+
+def migrate_exe_name():
+    """Файл программы раньше назывался Babelo.exe. После обновления переименовываем его в «Super Translation Panacea.exe» (ярлыки и автозапуск
+    переписываются). Работающий файл переименовать нельзя, поэтому программа закрывается, маленький скрипт переименовывает
+    и запускает её снова. Если не вышло — запускается прежний файл, работа не страдает."""
+    if not getattr(sys, "frozen", False):
+        return False
+    exe = os.path.abspath(sys.executable)
+    base = os.path.basename(exe)
+    if base.lower() != "babelo.exe" or any(a in sys.argv for a in ("--subtitle", "--no-migrate", "--neural-worker")):
+        return False
+    new = os.path.join(os.path.dirname(exe), NEW_EXE)
+    args = " ".join('"%s"' % a if " " in a else a for a in sys.argv[1:])
+    ps = ("param([int]$P,[string]$Old,[string]$New,[string]$Extra)\n"
+          "try { Wait-Process -Id $P -Timeout 30 } catch {}\n"
+          "Start-Sleep -Seconds 1\n"
+          "$run = $Old\n"
+          "try { if (Test-Path -LiteralPath $New) { Remove-Item -Force -LiteralPath $New }; "
+          "Rename-Item -LiteralPath $Old -NewName (Split-Path $New -Leaf) -ErrorAction Stop; $run = $New } catch {}\n"
+          "$a = '--no-migrate'; if ($Extra) { $a = $Extra + ' --no-migrate' }\n"
+          "Start-Process -FilePath $run -ArgumentList $a -WorkingDirectory (Split-Path $run)\n")
+    try:
+        os.makedirs(DATA, exist_ok=True)
+        path = os.path.join(DATA, "rename.ps1")
+        with open(path, "w", encoding="utf-8-sig") as f:
+            f.write(ps)
+        subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", path,
+                          "-P", str(os.getpid()), "-Old", exe, "-New", new, "-Extra", args],
+                         creationflags=0x08000000, close_fds=True)
+    except Exception as e:
+        log("переименование программы не запущено: %s" % e)
+        return False
+    log("переименование файла программы: %s -> %s" % (base, NEW_EXE))
+    return True
+
+
+def fix_after_rename():
+    """Один раз после переименования: ярлыки и автозапуск указывают на новый файл."""
+    flag = os.path.join(DATA, "renamed.flag")
+    if not getattr(sys, "frozen", False) or os.path.exists(flag) or os.path.basename(sys.executable).lower() == "babelo.exe":
+        return
+    try:
+        set_autostart(bool(CFG.get("autostart", True)))
+        create_shortcuts()
+        with open(flag, "w") as f:
+            f.write("1")
+    except Exception as e:
+        log("после переименования: %s" % e)
+
+
 def run_subtitle_module():
     """Subtitle Voice как часть Super Translation: свой процесс и окно, но общая база — языки, переводчик NLLB, нейроголоса, папки."""
     from sv import host as svhost
@@ -610,6 +662,8 @@ def main():
         neural_worker_main(int(sys.argv[2]))
         return
     k32 = ctypes.windll.kernel32
+    if migrate_exe_name():                                             # файл переименовывается в «Super Translation Panacea.exe», программа перезапустится
+        return
     mutex = k32.CreateMutexW(None, False, "Video Translation_single_instance")
     if k32.GetLastError() == 183:
         try:                                                       # окно уже работающей программы — на передний план
@@ -619,8 +673,9 @@ def main():
         except Exception:
             pass
         r = tk.Tk(); r.withdraw()
-        messagebox.showinfo("Super Translation Panacea", "Video Translation уже запущен. Значок — возле часов, F10 — включить перевод.")
+        messagebox.showinfo("Super Translation Panacea", "Super Translation Panacea уже запущен. Значок — возле часов, F10 — включить перевод.")
         return
+    threading.Thread(target=fix_after_rename, daemon=True).start()
     try:
         App().run()
     except Exception:

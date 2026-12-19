@@ -43,15 +43,15 @@ def set_autostart(on):
     import winreg
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_SET_VALUE) as k:
         if on:
-            winreg.SetValueEx(k, "Babelo", 0, winreg.REG_SZ, autostart_command())
-        else:
+            winreg.SetValueEx(k, "SuperTranslationPanacea", 0, winreg.REG_SZ, autostart_command())
+        for old in (("Babelo",) if on else ("Babelo", "SuperTranslationPanacea")):
             try:
-                winreg.DeleteValue(k, "Babelo")
+                winreg.DeleteValue(k, old)
             except FileNotFoundError:
                 pass
 
 def create_shortcuts():
-    """Ярлыки Video Translation: рабочий стол, меню «Пуск» и (если есть) папка «Быстрый запуск»."""
+    """Ярлыки Super Translation Panacea: рабочий стол, меню «Пуск» и (если есть) папка «Быстрый запуск»."""
     if getattr(sys, "frozen", False):
         exe, wd = sys.executable, os.path.dirname(sys.executable)
     else:
@@ -60,7 +60,7 @@ def create_shortcuts():
     ps = ("$sh = New-Object -ComObject WScript.Shell; $exe = '%s'; $wd = '%s'; "
           "$dirs = @([Environment]::GetFolderPath('Desktop'), (Join-Path $env:APPDATA 'Microsoft\\Windows\\Start Menu\\Programs'), "
           "(Join-Path $env:APPDATA 'Microsoft\\Internet Explorer\\Quick Launch')); "
-          "foreach ($d in $dirs) { if (Test-Path $d) { Remove-Item (Join-Path $d 'Babelo.lnk') -ErrorAction SilentlyContinue; $l = $sh.CreateShortcut((Join-Path $d 'Video Translation.lnk')); $l.TargetPath = $exe; "
+          "foreach ($d in $dirs) { if (Test-Path $d) { foreach ($o in 'Babelo.lnk','Video Translation.lnk') { Remove-Item -LiteralPath (Join-Path $d $o) -ErrorAction SilentlyContinue }; $l = $sh.CreateShortcut((Join-Path $d 'Super Translation Panacea.lnk')); $l.TargetPath = $exe; "
           "$l.WorkingDirectory = $wd; $l.IconLocation = $exe + ',0'; $l.Description = 'Super Translation Panacea'; $l.Save() } }" % (q(exe), q(wd)))
     subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps], creationflags=0x08000000, timeout=40)
     return True

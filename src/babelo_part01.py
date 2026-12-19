@@ -17,7 +17,7 @@ if os.name != "nt":
     print("Video Translation работает только в Windows")
     sys.exit(1)
 
-APP_VERSION = "2026-12-19.07"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
+APP_VERSION = "2026-12-19.08"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
 
 
 def _overlay_bootstrap():
@@ -310,7 +310,7 @@ def gh_headers(accept="application/vnd.github+json"):
     return h
 
 def check_update():
-    """(номер последней сборки, файл Babelo-windows.zip) из последнего релиза на GitHub."""
+    """(номер последней сборки, архив программы) из последнего релиза на GitHub."""
     import requests
     r = requests.get("https://api.github.com/repos/%s/releases/latest" % UPDATE_REPO, headers=gh_headers(), timeout=20)
     if r.status_code == 404:
@@ -320,7 +320,8 @@ def check_update():
     j = r.json()
     m = re.search(r"(\d+)\s*$", j.get("tag_name", ""))
     build = int(m.group(1)) if m else 0
-    asset = next((a for a in j.get("assets", []) if a["name"] == "Babelo-windows.zip"), None)
+    names = ("Super-Translation-Panacea-windows.zip", "Babelo-windows.zip")                      # новое имя архива, запасное — прежнее (для старых релизов)
+    asset = next((a for n in names for a in j.get("assets", []) if a["name"] == n), None)
     return build, asset
 
 def download_asset(asset, dest, progress, cancel):
@@ -372,14 +373,14 @@ function L($m) {
     try { Add-Content -LiteralPath $log -Value $t -Encoding UTF8 } catch {}
 }
 function KillBabelo {
-    Get-Process -Name Babelo -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $PID } | Stop-Process -Force -ErrorAction SilentlyContinue
+    Get-Process -Name "Babelo","Super Translation Panacea" -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $PID } | Stop-Process -Force -ErrorAction SilentlyContinue
 }
 try {
     [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 } catch {}
-$host.UI.RawUI.WindowTitle = "Обновление Video Translation — не закрывайте это окно"
+$host.UI.RawUI.WindowTitle = "Обновление Super Translation Panacea — не закрывайте это окно"
 Write-Host ""
-Write-Host "  Обновляю Video Translation. Это займёт 1-2 минуты, окно закроется само." -ForegroundColor Cyan
+Write-Host "  Обновляю Super Translation Panacea. Это займёт 1-2 минуты, окно закроется само." -ForegroundColor Cyan
 Write-Host ""
 try {
     L "Жду, пока программа закроется..."
@@ -391,12 +392,17 @@ try {
     New-Item -ItemType Directory -Force -Path $tmp | Out-Null
     L "Распаковываю новую версию..."
     & tar -xf $Zip -C $tmp
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $tmp "Babelo\Babelo.exe"))) {
+    $src = Get-ChildItem -LiteralPath $tmp -Directory | Select-Object -First 1
+    if ($LASTEXITCODE -ne 0 -or -not $src -or -not (Get-ChildItem -LiteralPath $src.FullName -Filter *.exe -File)) {
         L "tar не справился, распаковываю другим способом (дольше)..."
         Expand-Archive -LiteralPath $Zip -DestinationPath $tmp -Force
+        $src = Get-ChildItem -LiteralPath $tmp -Directory | Select-Object -First 1
     }
-    $src = Join-Path $tmp "Babelo"
-    if (-not (Test-Path (Join-Path $src "Babelo.exe"))) { throw "в скачанном архиве нет Babelo.exe" }
+    if (-not $src) { throw "в скачанном архиве нет папки с программой" }
+    $src = $src.FullName
+    $exe = Get-ChildItem -LiteralPath $src -Filter *.exe -File | Select-Object -First 1
+    if (-not $exe) { throw "в скачанном архиве нет программы (.exe)" }
+    $exeName = $exe.Name
     L "Заменяю файлы программы (настройки и модели не трогаю)..."
     $ok = $false
     for ($i = 1; $i -le 6; $i++) {
@@ -406,12 +412,13 @@ try {
         KillBabelo
         Start-Sleep -Seconds 3
     }
-    if (-not $ok) { throw "не удалось заменить файлы: они заняты другой программой (закройте Video Translation в диспетчере задач и повторите обновление)" }
-    $n = (Get-Item (Join-Path $src "Babelo.exe")).Length
-    $o = (Get-Item (Join-Path $App "Babelo.exe")).Length
-    if ($n -ne $o) { throw "Babelo.exe не заменился (размер не совпал)" }
+    if (-not $ok) { throw "не удалось заменить файлы: они заняты другой программой (закройте Super Translation Panacea в диспетчере задач и повторите обновление)" }
+    $n = (Get-Item -LiteralPath (Join-Path $src $exeName)).Length
+    $o = (Get-Item -LiteralPath (Join-Path $App $exeName)).Length
+    if ($n -ne $o) { throw "$exeName не заменился (размер не совпал)" }
+    if ($exeName -ne "Babelo.exe" -and (Test-Path -LiteralPath (Join-Path $App "Babelo.exe"))) { Remove-Item -Force -LiteralPath (Join-Path $App "Babelo.exe") -ErrorAction SilentlyContinue }
     L "Готово. Запускаю обновлённую программу..."
-    Start-Process -FilePath (Join-Path $App "Babelo.exe") -WorkingDirectory $App
+    Start-Process -FilePath (Join-Path $App $exeName) -WorkingDirectory $App
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
     Remove-Item -Force $Zip -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 2
@@ -421,7 +428,7 @@ try {
     Write-Host ""
     Write-Host "  Обновление не удалось. Подробности: $log" -ForegroundColor Red
     Write-Host "  Запускаю прежнюю версию. Нажмите Enter, чтобы закрыть это окно."
-    try { Start-Process -FilePath (Join-Path $App "Babelo.exe") -WorkingDirectory $App } catch {}
+    try { $old = Get-ChildItem -LiteralPath $App -Filter *.exe -File | Select-Object -First 1; Start-Process -FilePath $old.FullName -WorkingDirectory $App } catch {}
     try { [void][Console]::ReadLine() } catch { Start-Sleep -Seconds 30 }
     exit 1
 }

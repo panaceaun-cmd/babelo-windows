@@ -46,7 +46,7 @@ jobs:
           Invoke-WebRequest -Uri "https://github.com/SubtitleEdit/support-files/releases/download/libmpv-2026-08-14b/libmpv2-win64.zip" -OutFile libmpv.zip
           Expand-Archive libmpv.zip -DestinationPath libmpv -Force
           Get-ChildItem libmpv -Recurse | ForEach-Object { $_.FullName }
-      - name: Build Babelo.exe
+      - name: Build Super Translation Panacea.exe
         run: |
           $extra = @()
           $dll = Get-ChildItem libmpv -Recurse -Filter libmpv-2.dll -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -57,38 +57,42 @@ jobs:
           if (Test-Path babelo.ico) { $extra += "--icon"; $extra += "babelo.ico" }
           if (Test-Path tesseract) { $extra += "--add-data"; $extra += "tesseract;tesseract" }
           $extra += "--add-data"; $extra += "sv/assets;."
-          pyinstaller --noconfirm --clean --onedir --windowed --name Babelo @extra --collect-all faster_whisper --collect-all ctranslate2 --collect-all tokenizers --collect-all av --collect-all onnxruntime --collect-all pyaudiowpatch --collect-all sentencepiece --collect-all edge_tts --collect-all sherpa_onnx --collect-all pystray --hidden-import pystray._win32 --collect-all pycaw --collect-all certifi --collect-all winsdk --hidden-import win32com.client --hidden-import pythoncom --hidden-import comtypes --collect-submodules sv --hidden-import sv.app --hidden-import sv.launcher --hidden-import sv.langbase --collect-all pygame --collect-all langdetect --collect-submodules winrt --hidden-import winrt.windows.globalization --hidden-import winrt.windows.graphics.imaging --hidden-import winrt.windows.media.ocr --hidden-import winrt.windows.storage.streams --collect-all docx --collect-all pptx --hidden-import pypdf --hidden-import openpyxl --hidden-import mss babelo.py
+          pyinstaller --noconfirm --clean --onedir --windowed --name "Super Translation Panacea" @extra --collect-all faster_whisper --collect-all ctranslate2 --collect-all tokenizers --collect-all av --collect-all onnxruntime --collect-all pyaudiowpatch --collect-all sentencepiece --collect-all edge_tts --collect-all sherpa_onnx --collect-all pystray --hidden-import pystray._win32 --collect-all pycaw --collect-all certifi --collect-all winsdk --hidden-import win32com.client --hidden-import pythoncom --hidden-import comtypes --collect-submodules sv --hidden-import sv.app --hidden-import sv.launcher --hidden-import sv.langbase --collect-all pygame --collect-all langdetect --collect-submodules winrt --hidden-import winrt.windows.globalization --hidden-import winrt.windows.graphics.imaging --hidden-import winrt.windows.media.ocr --hidden-import winrt.windows.storage.streams --collect-all docx --collect-all pptx --hidden-import pypdf --hidden-import openpyxl --hidden-import mss babelo.py
       - name: Self-test of the Subtitle Voice module (shared base, OCR, themes)
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath "dist\Babelo\Babelo.exe" -ArgumentList "--subtitle","--selftest" -PassThru -Wait
-          if (Test-Path "dist\Babelo\selftest.txt") { Get-Content "dist\Babelo\selftest.txt" } else { Write-Host "no selftest.txt" }
+          $p = Start-Process -FilePath "dist\Super Translation Panacea\Super Translation Panacea.exe" -ArgumentList "--subtitle","--selftest" -PassThru -Wait
+          if (Test-Path "dist\Super Translation Panacea\selftest.txt") { Get-Content "dist\Super Translation Panacea\selftest.txt" } else { Write-Host "no selftest.txt" }
           if ($p.ExitCode -ne 0) { throw "subtitle selftest failed" }
-          Remove-Item "dist\Babelo\selftest.txt" -ErrorAction SilentlyContinue
+          Remove-Item "dist\Super Translation Panacea\selftest.txt" -ErrorAction SilentlyContinue
       - name: UI test of the Subtitle Voice window
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath "dist\Babelo\Babelo.exe" -ArgumentList "--subtitle","--uitest" -PassThru
+          $p = Start-Process -FilePath "dist\Super Translation Panacea\Super Translation Panacea.exe" -ArgumentList "--subtitle","--uitest" -PassThru
           if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "uitest timeout: window did not start" }
-          if (Test-Path "dist\Babelo\uitest.txt") { Get-Content "dist\Babelo\uitest.txt" } else { throw "uitest: no result file" }
+          if (Test-Path "dist\Super Translation Panacea\uitest.txt") { Get-Content "dist\Super Translation Panacea\uitest.txt" } else { throw "uitest: no result file" }
           if ($p.ExitCode -ne 0) { throw "uitest failed" }
-          Remove-Item "dist\Babelo\uitest.txt" -ErrorAction SilentlyContinue
+          Remove-Item "dist\Super Translation Panacea\uitest.txt" -ErrorAction SilentlyContinue
       - name: Test of the Super Translation menu (4 banners) and shared voice list
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath "dist\Babelo\Babelo.exe" -ArgumentList "--subtitle","--launchertest" -PassThru
+          $p = Start-Process -FilePath "dist\Super Translation Panacea\Super Translation Panacea.exe" -ArgumentList "--subtitle","--launchertest" -PassThru
           if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "launchertest timeout" }
-          if (Test-Path "dist\Babelo\launchertest.txt") { Get-Content "dist\Babelo\launchertest.txt" } else { throw "launchertest: no result file" }
+          if (Test-Path "dist\Super Translation Panacea\launchertest.txt") { Get-Content "dist\Super Translation Panacea\launchertest.txt" } else { throw "launchertest: no result file" }
           if ($p.ExitCode -ne 0) { throw "launchertest failed" }
-          Remove-Item "dist\Babelo\launchertest.txt" -ErrorAction SilentlyContinue
+          Remove-Item "dist\Super Translation Panacea\launchertest.txt" -ErrorAction SilentlyContinue
       - name: Zip
         run: |
+          Compress-Archive -Path "dist\Super Translation Panacea" -DestinationPath Super-Translation-Panacea-windows.zip
+          # прежний архив нужен программам, установленным до переименования: их обновлялка ищет Babelo\Babelo.exe
+          Move-Item "dist\Super Translation Panacea" dist\Babelo
+          Rename-Item "dist\Babelo\Super Translation Panacea.exe" "Babelo.exe"
           Compress-Archive -Path dist\Babelo -DestinationPath Babelo-windows.zip
           if (Test-Path extension) { Compress-Archive -Path extension\* -DestinationPath Babelo-extension.zip }
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $files = @("Babelo-windows.zip")
+          $files = @("Super-Translation-Panacea-windows.zip", "Babelo-windows.zip")
           if (Test-Path Babelo-extension.zip) { $files += "Babelo-extension.zip" }
-          gh release create "win-${{ github.run_number }}" @files --title "Video Translation for Windows ${{ github.run_number }}" --notes "Unzip, run Babelo.exe, download models, press F10. The browser extension is Babelo-extension.zip. The program updates itself."
+          gh release create "win-${{ github.run_number }}" @files --title "Super Translation Panacea for Windows ${{ github.run_number }}" --notes "Download Super-Translation-Panacea-windows.zip, unzip, run Super Translation Panacea.exe, download models, press F10. Babelo-windows.zip is the same program under the old file name, only for updating older installed versions. The program updates itself."
