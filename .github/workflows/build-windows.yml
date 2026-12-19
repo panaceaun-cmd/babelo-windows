@@ -89,6 +89,38 @@ jobs:
           Rename-Item "dist\Babelo\Super Translation Panacea.exe" "Babelo.exe"
           Compress-Archive -Path dist\Babelo -DestinationPath Babelo-windows.zip
           if (Test-Path extension) { Compress-Archive -Path extension\* -DestinationPath Babelo-extension.zip }
+      - name: Test update of an old installation and automatic rename of Babelo.exe
+        shell: pwsh
+        run: |
+          $t = Join-Path $env:RUNNER_TEMP "ut"
+          Remove-Item -Recurse -Force $t -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path "$t\data" | Out-Null
+          # 1) обновление: старая установка (Babelo\Babelo.exe) + новый архив -> файл переименован, старый удалён
+          Expand-Archive -LiteralPath Babelo-windows.zip -DestinationPath "$t\old" -Force
+          $app = "$t\old\Babelo"
+          if (-not (Test-Path "$app\Babelo.exe")) { throw "legacy zip has no Babelo.exe" }
+          python -c "import ast,sys; t=ast.parse(open('babelo.py',encoding='utf-8').read()); v=[n.value for n in t.body if isinstance(n,ast.Assign) and getattr(n.targets[0],'id','')=='UPDATER_PS1'][0]; open(sys.argv[1],'w',encoding='utf-8-sig').write(ast.literal_eval(v))" "$t\update.ps1"
+          $sl = Start-Process powershell -ArgumentList "-NoProfile","-Command","Start-Sleep 3" -PassThru
+          & powershell -NoProfile -ExecutionPolicy Bypass -File "$t\update.ps1" -AppPid $sl.Id -Zip (Resolve-Path Super-Translation-Panacea-windows.zip).Path -App $app -Data "$t\data"
+          if (Test-Path "$t\data\update.log") { Get-Content "$t\data\update.log" }
+          if (-not (Test-Path "$app\Super Translation Panacea.exe")) { throw "update: new exe missing" }
+          if (Test-Path "$app\Babelo.exe") { throw "update: old Babelo.exe was not removed" }
+          Start-Sleep -Seconds 5
+          Get-Process -Name "Super Translation Panacea","Babelo" -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 3
+          # 2) первый запуск после обновления старой программой: Babelo.exe сам переименовывается и запускается заново
+          Expand-Archive -LiteralPath Babelo-windows.zip -DestinationPath "$t\mig" -Force
+          $m = "$t\mig\Babelo"
+          Start-Process -FilePath "$m\Babelo.exe" -WorkingDirectory $m
+          $ok = $false
+          for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Seconds 2; if ((Test-Path "$m\Super Translation Panacea.exe") -and -not (Test-Path "$m\Babelo.exe")) { $ok = $true; break } }
+          if (Test-Path "$env:LOCALAPPDATA\Babelo\babelo.log") { Get-Content "$env:LOCALAPPDATA\Babelo\babelo.log" -Tail 15 }
+          Start-Sleep -Seconds 8
+          $run = @(Get-Process -Name "Super Translation Panacea" -ErrorAction SilentlyContinue)
+          Get-Process -Name "Super Translation Panacea","Babelo" -ErrorAction SilentlyContinue | Stop-Process -Force
+          if (-not $ok) { throw "rename: Babelo.exe was not renamed" }
+          if ($run.Count -lt 1) { throw "rename: renamed program did not start" }
+          Write-Host "RENAME TEST PASSED"
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
