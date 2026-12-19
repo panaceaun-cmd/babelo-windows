@@ -305,6 +305,14 @@ class LocalServer:
                         if APP_REF is not None:
                             APP_REF.ui(APP_REF.show_main)
                         self._send(200, {"ok": True})
+                    elif self.path == "/translate/plain":                       # общий переводчик NLLB для Subtitle Voice
+                        src, tgt = body.get("src"), body.get("tgt")
+                        if src not in LANGS or tgt not in LANGS:
+                            raise ValueError("язык не поддерживается")
+                        if not os.path.exists(os.path.join(NLLB_DIR, "model.bin")):
+                            raise RuntimeError("модель перевода ещё не скачана")
+                        HUB.load_nllb(int(CFG["threads"]))
+                        self._send(200, {"text": HUB.translate_plain(str(body.get("text", ""))[:3000], src, tgt)})
                     elif self.path == "/reverse":
                         HUB.load_nllb(int(CFG["threads"]))
                         self._send(200, {"word": HUB.reverse_word(str(body.get("word", ""))[:80], body["src"], body["tgt"])})

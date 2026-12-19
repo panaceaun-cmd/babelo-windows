@@ -535,7 +535,39 @@
     def run(self):
         self.root.mainloop()
 
+def run_subtitle_module():
+    """Subtitle Voice как часть Super Translation: свой процесс и окно, но общая база — языки, переводчик NLLB, нейроголоса, папки."""
+    from sv import host as svhost
+    from sv import app as svapp
+    threads = lambda: max(1, int(CFG.get("threads", 4)))
+
+    def tr_download(cb):
+        HUB.download(CFG.get("whisper", "small"), lambda msg, frac=None: cb(int((frac or 0) * 100)), threading.Event(), whisper=False)
+
+    def tr_local(text, src, dst):
+        HUB.load_nllb(threads())
+        return HUB.translate_plain(text, src, dst)
+
+    def n_download(mid, cb):
+        download_neural(mid, lambda msg, frac=None: cb(int((frac or 0) * 100)), threading.Event())
+
+    def n_synth(mid, text, speed_pct, out):
+        speed = max(0.5, min(2.5, 1.0 + float(speed_pct) / 100.0))
+        NEURAL.synth(neural_dir(mid), mid, text, speed, 1.0, max(1, threads() // 2), out)
+
+    svhost.set_host(translator_ready=HUB.translator_ready, download_translator=tr_download, translate_local=tr_local,
+                    neural_ready=neural_ready, download_neural=n_download, neural_synth=n_synth, data_dir=lambda: DATA)
+    svapp.main()
+
+
 def main():
+    if "--subtitle" in sys.argv:                                       # модуль Subtitle Voice (отдельный процесс)
+        try:
+            run_subtitle_module()
+        except Exception:
+            log(traceback.format_exc())
+            raise
+        return
     if len(sys.argv) >= 3 and sys.argv[1] == "--neural-worker":      # отдельный процесс озвучки нейроголосом
         try:
             lf = open(neural_worker_log_path(), "a", buffering=1)

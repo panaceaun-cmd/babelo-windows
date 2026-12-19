@@ -1283,7 +1283,7 @@ class App:
                 self.root.unbind_class(cls, "<MouseWheel>")
             except Exception:
                 pass
-        self.root.title("Video Translation — сборка %d" % APP_BUILD)
+        self.root.title("Super Translation — сборка %d" % APP_BUILD)
         if self.autostart_launch:
             self.root.withdraw()
         sh = self.root.winfo_screenheight()
@@ -1408,8 +1408,10 @@ class App:
         msg = wintypes.MSG()
         u.PeekMessageW(ctypes.byref(msg), None, 0, 0, 0)          # создаёт очередь сообщений потока
         self.hk_tid = ctypes.windll.kernel32.GetCurrentThreadId()
-        if not u.RegisterHotKey(None, 1, 0x4000, 0x79):          # MOD_NOREPEAT, VK_F10
-            self.ui(self.set_status, "Клавиша F10 занята другой программой. Закройте её и запустите Video Translation заново.")
+        vks = {"F6": 0x75, "F7": 0x76, "F8": 0x77, "F9": 0x78, "F10": 0x79, "F11": 0x7A, "F12": 0x7B}
+        key = CFG.get("menu_key", "F10")
+        if not u.RegisterHotKey(None, 1, 0x4000, vks.get(key, 0x79)):          # MOD_NOREPEAT; клавиша вызова меню (по умолчанию F10)
+            self.ui(self.set_status, "Клавиша %s занята другой программой. Закройте её или выберите другую клавишу в меню Super Translation." % key)
             return
         while u.GetMessageW(ctypes.byref(msg), None, 0, 0) != 0:
             if msg.message == 0x0312:                             # WM_HOTKEY
@@ -1418,6 +1420,10 @@ class App:
                 u.RegisterHotKey(None, 2, 0x4000, 0x1B)
             elif msg.message == 0x8002:                           # вернуть Esc другим программам
                 u.UnregisterHotKey(None, 2)
+            elif msg.message == 0x8003:                           # сменили клавишу вызова меню
+                u.UnregisterHotKey(None, 1)
+                if not u.RegisterHotKey(None, 1, 0x4000, vks.get(CFG.get("menu_key", "F10"), 0x79)):
+                    self.ui(self.set_status, "Клавиша %s занята другой программой." % CFG.get("menu_key", "F10"))
 
     def esc_hotkey(self, on):
         if self.hk_tid:
@@ -1439,9 +1445,43 @@ class App:
         elif foreground_external_browser(self.browser.profile, self.browser.proc.pid if self.browser.proc else None):
             threading.Thread(target=self.external_flow, daemon=True).start()          # F10 в обычном браузере: перевести это видео
         elif self.engine is None and self.filesess is None and not self.starting:
-            self.start()
+            self.show_launcher()                                  # F10 без перевода: меню Super Translation (4 направления)
         else:
             self.menu.toggle()
+
+    # --- Super Translation: меню направлений и запуск Subtitle Voice
+    def show_launcher(self):
+        from sv import launcher
+        cur = launcher.Launcher.current
+        if cur is not None and cur.alive():
+            cur.close()                                           # повторное нажатие клавиши закрывает меню
+            return
+        launcher.show(self.root, {"video": self.launcher_video, "subs": self.open_subtitle_voice},
+                      CFG.get("menu_key", "F10"), self.set_menu_key)
+
+    def launcher_video(self):
+        """Кнопка «Video Translation» в меню: то же, что раньше делало первое нажатие F10."""
+        if self.engine is None and self.filesess is None and not self.starting:
+            self.start()
+        else:
+            self.show_main()
+
+    def set_menu_key(self, name):
+        CFG["menu_key"] = name
+        save_settings()
+        if self.hk_tid:
+            ctypes.windll.user32.PostThreadMessageW(self.hk_tid, 0x8003, 0, 0)
+        log("клавиша вызова меню: %s" % name)
+
+    def open_subtitle_voice(self):
+        """Subtitle Voice: отдельный процесс той же программы на общей базе (модели, переводчик, голоса, языки)."""
+        import subprocess
+        cmd = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, os.path.abspath(sys.argv[0])]
+        env = dict(os.environ)
+        env["BABELO_OVERLAY"] = "1"                               # модуль запускается из той же сборки, без подмены кода
+        env["SUPERTR_VERSION"] = "сборка %d" % APP_BUILD
+        subprocess.Popen(cmd + ["--subtitle"], env=env, close_fds=True, creationflags=0x08000000 if os.name == "nt" else 0)
+        self.set_status("Открываю Subtitle Voice…")
 
     def pause_external(self):
         """Видео в обычном браузере на паузу: через расширение (точно) и через Windows (без расширения)."""
@@ -2002,7 +2042,7 @@ class App:
         self.banner_bar.pack(side="top", fill="x")
         top = tk.Frame(r)
         top.pack(side="top", fill="x", padx=10, pady=6)
-        self.status = tk.Label(top, text="Нажмите F10, когда модели скачаны.", anchor="w", justify="left",
+        self.status = tk.Label(top, text="Нажмите F10 и выберите направление (модели должны быть скачаны).", anchor="w", justify="left",
                                wraplength=520, font=("Segoe UI", 10, "bold"))
         Btn(top, kind="navy", text="Полное закрытие программы", command=self.full_close).pack(side="right", padx=4)
         self.status.pack(side="left", fill="x", expand=True)
@@ -2024,6 +2064,7 @@ class App:
         Btn(fb, kind="green", text="Открыть видео/аудио файл (проигрыватель с непрерывным переводом)", command=self.pick_file).pack(side="left", padx=2)
         Btn(fb, kind="blue", text="Открыть ссылку…", command=self.pick_url).pack(side="left", padx=2)
         Btn(fb, kind="navy", text="⚙ Настройки", command=lambda: self.open_gear(parent.master.master)).pack(side="left", padx=2)
+        Btn(fb, kind="blue", text="☰ Меню Super Translation", command=self.show_launcher).pack(side="left", padx=2)
         fb2 = Flow(header or parent)
         fb2.pack(fill="x", padx=10, pady=(2, 2))
         Btn(fb2, kind="red", text="Выключить перевод (Esc)", command=self.stop).pack(side="left", padx=2)

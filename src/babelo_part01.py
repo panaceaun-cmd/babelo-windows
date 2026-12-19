@@ -17,7 +17,7 @@ if os.name != "nt":
     print("Video Translation работает только в Windows")
     sys.exit(1)
 
-APP_VERSION = "2026-12-19.04"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
+APP_VERSION = "2026-12-19.05"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
 
 
 def _overlay_bootstrap():
@@ -113,6 +113,12 @@ LANGS = {
     "ar": ("العربية", "arb_Arab", 0x01, ["ar-SA-ZariyahNeural", "ar-SA-HamedNeural"]),
     "hi": ("हिन्दी", "hin_Deva", 0x39, ["hi-IN-SwaraNeural", "hi-IN-MadhurNeural"]),
 }
+# Единая база языков Super Translation (44 языка): тот же список использует Subtitle Voice — язык добавлен там, появился здесь
+try:
+    from sv.langbase import vt_langs, WHISPER_CODE, WHISPER_BACK, NO_WHISPER
+    LANGS = vt_langs(LANGS)
+except Exception:                                  # общая база недоступна — остаются прежние языки
+    WHISPER_CODE, WHISPER_BACK, NO_WHISPER = {"nb": "no"}, {"no": "nb"}, set()
 WHISPER_SIZES = ["tiny", "base", "small", "medium", "large-v3-turbo", "large-v3"]
 WHISPER_REPOS = {"large-v3-turbo": "mobiuslabsgmbh/faster-whisper-large-v3-turbo"}      # остальные — Systran/faster-whisper-<размер>
 TEST_PHRASE = {"ru": "Привет! Это проверка голоса Video Translation.", "en": "Hello! This is a Video Translation voice test."}
@@ -124,7 +130,7 @@ DEFAULTS = {"target": "ru", "source": "auto", "whisper": "small", "phrase_sec": 
             "br_home": "https://www.google.com", "br_auto": True, "br_remember": True,
             "br_mode": "full", "br_which": "auto", "br_search": "google", "br_ask_dir": True, "br_dl_dir": "",
             "br_adblock": True, "br_adv": True, "voice_by": {}, "geom": {}, "pause_speech": False, "speed_hint": True, "sub_size": 22, "theme": "ocean", "dark": True, "atmosphere": True, "separate": False,
-            "autostart": True, "auto_update": True, "br_bar2": False, "shortcuts_done": False}
+            "autostart": True, "auto_update": True, "menu_key": "F10", "br_bar2": False, "shortcuts_done": False}
 
 # ---------------------------------------------------------------- журнал и настройки
 LOG_LINES = []
@@ -515,11 +521,12 @@ class ModelHub:
             w = self.whisper
         if w is None:
             raise RuntimeError("модель распознавания не загрузилась")
-        segs, info = w.transcribe(audio.astype(np.float32), language=language, beam_size=1, best_of=1,
+        wl = None if language in NO_WHISPER else WHISPER_CODE.get(language, language)      # коды Whisper чуть отличаются (nb -> no)
+        segs, info = w.transcribe(audio.astype(np.float32), language=wl, beam_size=1, best_of=1,
                                              temperature=0.0, vad_filter=False, condition_on_previous_text=False,
                                              without_timestamps=True)
         text = " ".join(s.text.strip() for s in segs).strip()
-        return text, info.language
+        return text, WHISPER_BACK.get(info.language, info.language)
 
     # --- перевод
     @staticmethod

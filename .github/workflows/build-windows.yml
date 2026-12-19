@@ -29,6 +29,17 @@ jobs:
       - name: Set build number
         run: |
           (Get-Content babelo.py -Raw -Encoding UTF8) -replace 'APP_BUILD = 0 ', 'APP_BUILD = ${{ github.run_number }} ' | Set-Content babelo.py -Encoding UTF8 -NoNewline
+      - name: Prepare Tesseract OCR (bundled, offline text recognition for Subtitle Voice)
+        shell: pwsh
+        run: |
+          choco install tesseract -y --no-progress
+          $src = "C:\Program Files\Tesseract-OCR"
+          if (-not (Test-Path "$src\tesseract.exe")) { throw "tesseract.exe not found" }
+          New-Item -ItemType Directory -Force -Path tesseract\tessdata | Out-Null
+          Get-ChildItem $src -File | Where-Object { $_.Extension -in ".exe",".dll" } | Copy-Item -Destination tesseract
+          foreach ($l in "eng","spa","rus","ukr") {
+            Invoke-WebRequest -Uri "https://github.com/tesseract-ocr/tessdata_fast/raw/main/$l.traineddata" -OutFile "tesseract\tessdata\$l.traineddata"
+          }
       - name: Get libmpv for the video player
         continue-on-error: true
         run: |
@@ -44,7 +55,24 @@ jobs:
           if ($vk) { $extra += "--add-binary"; $extra += ($vk.FullName + ";.") }
           if (Test-Path extension) { $extra += "--add-data"; $extra += "extension;extension" }
           if (Test-Path babelo.ico) { $extra += "--icon"; $extra += "babelo.ico" }
-          pyinstaller --noconfirm --clean --onedir --windowed --name Babelo @extra --collect-all faster_whisper --collect-all ctranslate2 --collect-all tokenizers --collect-all av --collect-all onnxruntime --collect-all pyaudiowpatch --collect-all sentencepiece --collect-all edge_tts --collect-all sherpa_onnx --collect-all pystray --hidden-import pystray._win32 --collect-all pycaw --collect-all certifi --collect-all winsdk --hidden-import win32com.client --hidden-import pythoncom --hidden-import comtypes babelo.py
+          if (Test-Path tesseract) { $extra += "--add-data"; $extra += "tesseract;tesseract" }
+          $extra += "--add-data"; $extra += "sv/assets;."
+          pyinstaller --noconfirm --clean --onedir --windowed --name Babelo @extra --collect-all faster_whisper --collect-all ctranslate2 --collect-all tokenizers --collect-all av --collect-all onnxruntime --collect-all pyaudiowpatch --collect-all sentencepiece --collect-all edge_tts --collect-all sherpa_onnx --collect-all pystray --hidden-import pystray._win32 --collect-all pycaw --collect-all certifi --collect-all winsdk --hidden-import win32com.client --hidden-import pythoncom --hidden-import comtypes --collect-submodules sv --hidden-import sv.app --hidden-import sv.launcher --hidden-import sv.langbase --collect-all pygame --collect-all langdetect --collect-submodules winrt --hidden-import winrt.windows.globalization --hidden-import winrt.windows.graphics.imaging --hidden-import winrt.windows.media.ocr --hidden-import winrt.windows.storage.streams --collect-all docx --collect-all pptx --hidden-import pypdf --hidden-import openpyxl --hidden-import mss babelo.py
+      - name: Self-test of the Subtitle Voice module (shared base, OCR, themes)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist\Babelo\Babelo.exe" -ArgumentList "--subtitle","--selftest" -PassThru -Wait
+          if (Test-Path "dist\Babelo\selftest.txt") { Get-Content "dist\Babelo\selftest.txt" } else { Write-Host "no selftest.txt" }
+          if ($p.ExitCode -ne 0) { throw "subtitle selftest failed" }
+          Remove-Item "dist\Babelo\selftest.txt" -ErrorAction SilentlyContinue
+      - name: UI test of the Subtitle Voice window
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist\Babelo\Babelo.exe" -ArgumentList "--subtitle","--uitest" -PassThru
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "uitest timeout: window did not start" }
+          if (Test-Path "dist\Babelo\uitest.txt") { Get-Content "dist\Babelo\uitest.txt" } else { throw "uitest: no result file" }
+          if ($p.ExitCode -ne 0) { throw "uitest failed" }
+          Remove-Item "dist\Babelo\uitest.txt" -ErrorAction SilentlyContinue
       - name: Zip
         run: |
           Compress-Archive -Path dist\Babelo -DestinationPath Babelo-windows.zip
