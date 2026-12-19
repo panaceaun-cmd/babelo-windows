@@ -171,7 +171,7 @@ class Menu:
         w.configure(bg=G, highlightbackground="#8a8a8a", highlightthickness=1)
         hdr = tk.Frame(w, bg=G)
         hdr.pack(side="top", fill="x", padx=14, pady=(10, 2))
-        tk.Label(hdr, text="Video Translation — настройки", fg="#111", bg=G, font=("Segoe UI", 12, "bold")).pack(side="left")
+        tk.Label(hdr, text="Super Translation Panacea — настройки", fg="#111", bg=G, font=("Segoe UI", 12, "bold")).pack(side="left")
         tk.Button(hdr, text="✕", fg="#111", bg=G, bd=0, font=("Segoe UI", 14), activebackground="#d8d8d8",
                   command=self.hide).pack(side="right")
         foot = tk.Frame(w, bg=G)

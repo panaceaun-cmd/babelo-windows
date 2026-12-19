@@ -119,7 +119,7 @@
             apply_theme(self.root)
 
         def all_reset():
-            if not messagebox.askyesno("Video Translation", "Вернуть все настройки перевода и браузера к значениям по умолчанию?\n"
+            if not messagebox.askyesno("Super Translation Panacea", "Вернуть все настройки перевода и браузера к значениям по умолчанию?\n"
                                        "(Язык, голос и скачанные модели не меняются.)", parent=self.root):
                 return
             for k in ("pause_s", "repeats", "block_sec", "phrase_sec", "pause_ms", "speed", "volume", "sub_size", "threads",
@@ -445,7 +445,7 @@
         self.vset("btn_update", text="Установить обновление (сборка %d)" % build)
         self.set_status("Вышла новая версия (сборка %d, у вас %d). Нажмите «Установить обновление»." % (build, APP_BUILD))
         if silent and self.root.state() != "withdrawn" and self.engine is None:
-            if messagebox.askyesno("Video Translation", "Вышла новая версия (сборка %d). Установить сейчас?\n"
+            if messagebox.askyesno("Super Translation Panacea", "Вышла новая версия (сборка %d). Установить сейчас?\n"
                                               "Модели и настройки сохранятся, удалять ничего не нужно." % build):
                 self.install_update()
 
@@ -619,7 +619,7 @@ def main():
         except Exception:
             pass
         r = tk.Tk(); r.withdraw()
-        messagebox.showinfo("Video Translation", "Video Translation уже запущен. Значок — возле часов, F10 — включить перевод.")
+        messagebox.showinfo("Super Translation Panacea", "Video Translation уже запущен. Значок — возле часов, F10 — включить перевод.")
         return
     try:
         App().run()

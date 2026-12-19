@@ -1283,7 +1283,7 @@ class App:
                 self.root.unbind_class(cls, "<MouseWheel>")
             except Exception:
                 pass
-        self.root.title("Super Translation — сборка %d" % APP_BUILD)
+        self.root.title("Super Translation Panacea — сборка %d" % APP_BUILD)
         if self.autostart_launch:
             self.root.withdraw()
         sh = self.root.winfo_screenheight()
@@ -1921,7 +1921,7 @@ class App:
             return
         CFG["ext_prompted"] = True
         save_settings()
-        if messagebox.askyesno("Video Translation", "Установить расширение для браузера?\nОно нужно, чтобы переводить видео онлайн по субтитрам "
+        if messagebox.askyesno("Super Translation Panacea", "Установить расширение для браузера?\nОно нужно, чтобы переводить видео онлайн по субтитрам "
                                          "(без повторов) и перематывать его. Сделать это сейчас?"):
             self.install_extension()
 
@@ -1958,7 +1958,7 @@ class App:
     def _fail_ui(self, where, exc):
         self.stop()
         self.set_status("Остановлено: %s — %s" % (where, exc))
-        self.subs.flash("Video Translation остановлен: %s" % str(exc)[:90], 6000)
+        self.subs.flash("Super Translation Panacea остановлен: %s" % str(exc)[:90], 6000)
 
     def full_close(self):
         try:
@@ -1984,7 +1984,7 @@ class App:
         self.root.withdraw()
         if not self.hidden_note:
             self.hidden_note = True
-            messagebox.showinfo("Video Translation", "Video Translation продолжает работать в фоне: значок возле часов (если не виден — стрелка ^ рядом с часами).\n"
+            messagebox.showinfo("Super Translation Panacea", "Video Translation продолжает работать в фоне: значок возле часов (если не виден — стрелка ^ рядом с часами).\n"
                                           "Левая кнопка по значку — открыть окно, правая — меню. F10 — включить перевод.\n"
                                           "Полностью закрыть: кнопка «Полное закрытие программы» (в окне или в меню).")
 

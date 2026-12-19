@@ -54,7 +54,7 @@ class Launcher:
     def __init__(self, root, actions, hotkey, on_hotkey):
         self.root, self.actions, self.on_hotkey = root, actions, on_hotkey
         self.win = tk.Toplevel(root)
-        self.win.title("Super Translation")
+        self.win.title("Super Translation Panacea")
         self.win.configure(bg=BG)
         self.win.resizable(False, False)
         try:
@@ -64,7 +64,7 @@ class Launcher:
         sw = self.win.winfo_screenwidth()
         cw = max(300, min(520, (sw - 140) // 2))
         self.imgs = {}
-        tk.Label(self.win, text="SUPER TRANSLATION", bg=BG, fg=FG, font=("Segoe UI", 17, "bold")).grid(
+        tk.Label(self.win, text="SUPER TRANSLATION PANACEA", bg=BG, fg=FG, font=("Segoe UI", 17, "bold")).grid(
             row=0, column=0, columnspan=2, pady=(12, 0))
         tk.Label(self.win, text="Выберите направление перевода — все четыре работают на одной общей базе языков, моделей и голосов",
                  bg=BG, fg="#9fb4e6", font=("Segoe UI", 10), wraplength=2 * cw).grid(row=1, column=0, columnspan=2, pady=(0, 8))
