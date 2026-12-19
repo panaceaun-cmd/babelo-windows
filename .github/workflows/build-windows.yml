@@ -73,6 +73,14 @@ jobs:
           if (Test-Path "dist\Babelo\uitest.txt") { Get-Content "dist\Babelo\uitest.txt" } else { throw "uitest: no result file" }
           if ($p.ExitCode -ne 0) { throw "uitest failed" }
           Remove-Item "dist\Babelo\uitest.txt" -ErrorAction SilentlyContinue
+      - name: Test of the Super Translation menu (4 banners) and shared voice list
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist\Babelo\Babelo.exe" -ArgumentList "--subtitle","--launchertest" -PassThru
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "launchertest timeout" }
+          if (Test-Path "dist\Babelo\launchertest.txt") { Get-Content "dist\Babelo\launchertest.txt" } else { throw "launchertest: no result file" }
+          if ($p.ExitCode -ne 0) { throw "launchertest failed" }
+          Remove-Item "dist\Babelo\launchertest.txt" -ErrorAction SilentlyContinue
       - name: Zip
         run: |
           Compress-Archive -Path dist\Babelo -DestinationPath Babelo-windows.zip

@@ -557,6 +557,38 @@ def run_subtitle_module():
 
     svhost.set_host(translator_ready=HUB.translator_ready, download_translator=tr_download, translate_local=tr_local,
                     neural_ready=neural_ready, download_neural=n_download, neural_synth=n_synth, data_dir=lambda: DATA)
+    if "--launchertest" in sys.argv:                                   # проверка сборки: меню на 4 баннера и общий каталог голосов
+        lines, ok = [], True
+        try:
+            from sv import launcher, voices
+            r = tk.Tk()
+            r.withdraw()
+            acts = {"video": lambda: None, "subs": lambda: None}
+            L = launcher.show(r, acts, "F10", lambda n: None)
+            r.update()
+            assert len(L.btns) == 4 and L.alive()
+            L.pick("talk")
+            assert L.alive()                                           # «скоро» — окно остаётся
+            L.close()
+            assert not L.alive()
+            r.destroy()
+            lines.append("OK launcher: 4 banners")
+            have = voices._sherpa_keys()
+            lines.append("OK shared voices list: %s" % (len(have) if have else "not received (offline fallback)"))
+            for lg in ("ru", "es", "de", "fr", "it", "uk"):
+                lines.append("   voices[%s] = %d" % (lg, len(voices.piper_voices_for(lg))))
+            assert len(LANGS) >= 44
+            lines.append("OK Video Translation languages: %d" % len(LANGS))
+        except Exception:
+            ok = False
+            lines.append("FAIL " + traceback.format_exc())
+        lines.append("LAUNCHERTEST " + ("PASSED" if ok else "FAILED"))
+        try:
+            with open(os.path.join(os.path.dirname(os.path.abspath(sys.executable)), "launchertest.txt"), "w", encoding="utf-8") as f:
+                f.write("\n".join(lines))
+        except Exception:
+            pass
+        os._exit(0 if ok else 1)
     svapp.main()
 
 
