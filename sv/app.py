@@ -581,7 +581,34 @@ class App(ExtrasMixin, AreasMixin, ProfilesMixin):
         self.schedule_save()
         self.refresh_indicator()
 
+    def _state_path(self, name):
+        try:
+            from sv import host
+            base = str(host.data_dir())
+        except Exception:
+            base = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "Babelo")
+        return os.path.join(base, name)
+
+    def publish_state(self):
+        """Главная программа узнаёт, озвучивает ли Subtitle Voice прямо сейчас (меню по F10 зависит от этого)."""
+        try:
+            with open(self._state_path("sv_state.txt"), "w") as f:
+                f.write("%d %d" % (os.getpid(), 1 if self.reading else 0))
+        except Exception:
+            pass
+
+    def check_show_request(self):
+        """Главная программа просит показать окно Subtitle Voice (F10, пока идёт озвучка)."""
+        try:
+            p = self._state_path("sv_show.flag")
+            if os.path.exists(p):
+                os.remove(p)
+                self.show_window()
+        except Exception:
+            pass
+
     def update_ui_state(self):
+        self.publish_state()
         self.refresh_indicator()
         key = self.cfg["hotkey"]
         if self.reading:
@@ -957,6 +984,7 @@ class App(ExtrasMixin, AreasMixin, ProfilesMixin):
             log(f"Не удалось открыть папку: {e}")
 
     def poll_logs(self):
+        self.check_show_request()
         lines = []
         try:
             while True:
@@ -1008,6 +1036,10 @@ class App(ExtrasMixin, AreasMixin, ProfilesMixin):
                     self.download_selected()
 
     def quit(self):
+        try:
+            os.remove(self._state_path("sv_state.txt"))
+        except Exception:
+            pass
         try:
             if self.tray is not None:
                 self.tray.stop()

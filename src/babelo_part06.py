@@ -1446,10 +1446,29 @@ class App:
             threading.Thread(target=self.external_flow, daemon=True).start()          # F10 в обычном браузере: перевести это видео
         elif self.engine is not None or self.filesess is not None or self.starting:
             self.menu.toggle()                                    # идёт перевод: меню этого направления (Video Translation)
+        elif self.sv_active():
+            self.sv_show()                                        # Subtitle Voice озвучивает: его окно с кнопкой «Пауза и меню»
         else:
             self.show_launcher()                                  # ничего не происходит: меню Super Translation (4 направления)
 
     # --- Super Translation: меню направлений и запуск Subtitle Voice
+    def sv_active(self):
+        """Subtitle Voice сейчас озвучивает (процесс жив и в состоянии «озвучка включена»)."""
+        try:
+            with open(os.path.join(DATA, "sv_state.txt")) as f:
+                pid, reading = f.read().split()
+            import psutil
+            return reading == "1" and psutil.pid_exists(int(pid))
+        except Exception:
+            return False
+
+    def sv_show(self):
+        try:
+            with open(os.path.join(DATA, "sv_show.flag"), "w") as f:
+                f.write("1")
+        except Exception as e:
+            log("Subtitle Voice: %s" % e)
+
     def show_launcher(self):
         from sv import launcher
         cur = launcher.Launcher.current
