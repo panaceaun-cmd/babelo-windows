@@ -17,7 +17,7 @@ if os.name != "nt":
     print("Video Translation работает только в Windows")
     sys.exit(1)
 
-APP_VERSION = "2026-12-20.10"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
+APP_VERSION = "2026-12-20.11"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
 
 
 def _overlay_bootstrap():
@@ -1556,12 +1556,16 @@ class Muter:
         if not self.ids:
             return
         try:
+            n = 0
             for s in self._sessions():
                 try:
                     if s.Identifier in self.ids:
                         s.SimpleAudioVolume.SetMute(0, None)
+                        n += 1
                 except Exception:
                     pass
+            if n < len(self.ids):
+                log("звук других программ: возвращено %d из %d (остальные сессии закрылись)" % (n, len(self.ids)))
         except Exception as e:
             log("не удалось вернуть звук: %s" % e)
         finally:

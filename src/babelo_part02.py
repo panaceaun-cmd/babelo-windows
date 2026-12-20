@@ -1016,13 +1016,15 @@ class Engine:
                 if go:
                     bgp.sync(int(bg_a + pos * self.raw_sr / 1000.0))
             if atmo and now - toggled > 0.4:
-                talking = line.busy() or any(it.start - 350 <= pos <= it.end + 500 for it in list(self.items))
+                talking = line.busy() or any(it.start - 250 <= pos <= it.end + 250 for it in list(self.items))
                 if talking and not orig_off:
                     app.muter.mute()                              # говорит человек в видео или голос перевода — оригинал выключен
                     orig_off, toggled = True, now
+                    log("звуки видео: выключены (речь)")
                 elif not talking and orig_off:
                     app.muter.restore()                           # пауза в речи — слышна атмосфера видео
                     orig_off, toggled = False, now
+                    log("звуки видео: включены (пауза в речи)")
             for it in sorted(list(self.items), key=lambda x: x.start):
                 if id(it) in self.spoken or pos < it.start - 250:
                     continue
