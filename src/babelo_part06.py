@@ -2112,6 +2112,16 @@ class App:
         Btn(fb0, kind="navy", text="◀ Назад", command=go_back).pack(side="left", padx=2)
         Btn(fb0, kind="green", text="▶ Начать перевод", command=self.start_video).pack(side="left", padx=2)
         Btn(fb0, kind="red", text="■ Стоп", command=self.stop).pack(side="left", padx=2)
+        def copy_log():
+            try:
+                with open(LOG_FILE, encoding="utf-8", errors="replace") as f:
+                    tail = "".join(f.readlines()[-80:])
+                self.root.clipboard_clear()
+                self.root.clipboard_append("Версия %s\n%s" % (APP_VERSION, tail))
+                self.set_status("Журнал скопирован (последние 80 строк) — вставьте его в чат с Claude.")
+            except Exception as e:
+                self.set_status("Журнал не скопировался: %s" % e)
+        Btn(fb0, kind="navy", text="📋 Журнал", command=copy_log).pack(side="left", padx=2)
         fb = Flow(header or parent)
         fb.pack(fill="x", padx=10, pady=(2, 2))
         Btn(fb, kind="green", text="Открыть видео/аудио файл (проигрыватель с непрерывным переводом)", command=self.pick_file).pack(side="left", padx=2)

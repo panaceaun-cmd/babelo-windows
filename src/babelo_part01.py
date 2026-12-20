@@ -17,7 +17,7 @@ if os.name != "nt":
     print("Video Translation работает только в Windows")
     sys.exit(1)
 
-APP_VERSION = "2026-12-20.11"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
+APP_VERSION = "2026-12-20.12"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
 
 
 def _overlay_bootstrap():
@@ -1126,8 +1126,9 @@ def mp3_close(alias):
     mci("stop " + alias)
     mci("close " + alias)
 
-EDGE_SLOT = threading.Semaphore(2)
+EDGE_SLOT = threading.Semaphore(3)
 EDGE_FAILS = [0]
+EDGE_PAUSE = [0.0]                                      # до какого момента онлайн-голос не трогаем (после подряд идущих отказов)
 
 class Tts:
     """Голос Windows (SAPI, офлайн) или Edge (онлайн, качественнее). Один объект — на один поток."""
@@ -1178,10 +1179,12 @@ class Tts:
         rate = "%+d%%" % max(-50, min(100, int(pct) - 100))
 
         async def gen():
-            await asyncio.wait_for(edge_tts.Communicate(text, voice, rate=rate).save(path), 20)
+            await asyncio.wait_for(edge_tts.Communicate(text, voice, rate=rate).save(path), 10)
         last = None
+        if time.time() < EDGE_PAUSE[0]:
+            raise RuntimeError("Edge временно отключён после отказов — говорит запасной голос")
         with EDGE_SLOT:                                    # не больше двух запросов сразу: иначе сервер начинает отказывать
-            for k in range(3):
+            for k in range(2):
                 try:
                     asyncio.run(gen())
                     if os.path.exists(path) and os.path.getsize(path) > 200:
@@ -1196,6 +1199,10 @@ class Tts:
                     pass
                 time.sleep(0.4 * (k + 1))
         EDGE_FAILS[0] += 1
+        if EDGE_FAILS[0] >= 2:                                  # онлайн-голос не отвечает: 3 минуты не мучаем сеть и говорим голосом Windows
+            EDGE_PAUSE[0] = time.time() + 180
+            EDGE_FAILS[0] = 0
+            log("Edge-голос не отвечает — 3 минуты говорит запасной голос")
         raise RuntimeError("Edge: %s" % (last or "нет ответа"))
 
     def neural_file(self, text, lang, pct):
