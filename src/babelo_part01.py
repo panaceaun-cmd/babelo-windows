@@ -17,7 +17,7 @@ if os.name != "nt":
     print("Video Translation работает только в Windows")
     sys.exit(1)
 
-APP_VERSION = "2026-12-19.10"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
+APP_VERSION = "2026-12-20.1"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
 
 
 def _overlay_bootstrap():
@@ -173,6 +173,76 @@ CFG = load_settings()
 _LAST_LOGGED = {k: v for k, v in CFG.items() if not isinstance(v, (dict, list))}
 APP_REF = None
 _SAVE_LOCK = threading.Lock()
+
+def hw_info():
+    """Память и ядра этого ПК (без сторонних модулей)."""
+    ram = 0.0
+    try:
+        import ctypes
+        class _MS(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong), ("ullTotalPhys", ctypes.c_ulonglong),
+                        ("ullAvailPhys", ctypes.c_ulonglong), ("ullTotalPageFile", ctypes.c_ulonglong),
+                        ("ullAvailPageFile", ctypes.c_ulonglong), ("ullTotalVirtual", ctypes.c_ulonglong),
+                        ("ullAvailVirtual", ctypes.c_ulonglong), ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+        ms = _MS(); ms.dwLength = ctypes.sizeof(_MS)
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(ms))
+        ram = ms.ullTotalPhys / 1073741824.0
+    except Exception:
+        pass
+    return {"ram": ram, "cores": os.cpu_count() or 4}
+
+_WH_RANK = {"tiny": 0, "base": 1, "small": 2, "medium": 3, "large-v3-turbo": 4, "large-v3": 5}
+
+def hw_recommend():
+    """Модель распознавания, которую этот ПК потянет (распознавание идёт на процессоре)."""
+    h = hw_info(); ram, cores = h["ram"] or 8.0, h["cores"]
+    if ram < 4 or cores < 4:
+        w, why = "tiny", "мало памяти или ядер: нужна самая лёгкая модель"
+    elif ram < 6:
+        w, why = "base", "немного памяти: быстрая модель"
+    elif ram < 12 or cores < 6:
+        w, why = "small", "хороший баланс точности и скорости"
+    elif ram < 16 or cores < 8:
+        w, why = "small", "для более тяжёлых моделей не хватает ядер или памяти"
+    else:
+        w, why = "large-v3-turbo", "мощный ПК: можно максимальную точность"
+    return {"whisper": w, "threads": max(2, min(8, cores // 2)), "why": why, "ram": h["ram"], "cores": cores}
+
+def hw_text(r=None):
+    r = r or hw_recommend()
+    return "Ваш ПК: память %.1f ГБ, ядер %d. Рекомендуем модель «%s» (%s)." % (r["ram"], r["cores"], r["whisper"], r["why"])
+
+def hw_first_run():
+    """Первый запуск: ставит рекомендованную модель и потоки, если пользователь ещё ничего не выбирал."""
+    if CFG.get("hw_done"):
+        return
+    try:
+        with open(SETTINGS_FILE, encoding="utf-8") as f:
+            raw = json.load(f)
+        if not isinstance(raw, dict):
+            raw = {}
+    except Exception:
+        raw = {}
+    r = hw_recommend()
+    if "whisper" not in raw:
+        CFG["whisper"] = r["whisper"]
+    if "threads" not in raw:
+        CFG["threads"] = r["threads"]
+    CFG["hw_done"] = True
+    save_settings()
+    try:
+        log("оборудование: %s" % hw_text(r))
+    except Exception:
+        pass
+
+def hw_confirm_heavy(size):
+    """Предупреждение, если выбрана модель тяжелее рекомендованной. True — пользователь согласен."""
+    r = hw_recommend()
+    if _WH_RANK.get(size, 0) <= _WH_RANK.get(r["whisper"], 2):
+        return True
+    return messagebox.askyesno("Модель может не потянуть",
+        "Вы выбрали модель «%s». %s\n\nЭта модель тяжелее рекомендованной: она может работать медленно, не успевать за речью "
+        "или не хватить памяти.\n\nВсё равно использовать «%s»?" % (size, hw_text(r), size))
 
 def save_settings():
     """Атомарная запись: сначала во временный файл, потом подмена — прерванная запись не может испортить настройки."""

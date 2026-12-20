@@ -7,6 +7,9 @@
             self.ensure_voice_async()
 
         def pick_whisper(_=None):
+            if V.v_whisper.get() != CFG["whisper"] and not hw_confirm_heavy(V.v_whisper.get()):
+                V.v_whisper.set(CFG["whisper"])
+                return
             CFG["whisper"] = V.v_whisper.get()
             save_settings()
             self.refresh_models_state()
@@ -677,6 +680,7 @@ def main():
         return
     threading.Thread(target=fix_after_rename, daemon=True).start()
     try:
+        hw_first_run()
         App().run()
     except Exception:
         log(traceback.format_exc())

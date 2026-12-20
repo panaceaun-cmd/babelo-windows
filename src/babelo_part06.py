@@ -1645,6 +1645,8 @@ class App:
         def apply():
             size = WHISPER_SIZES[[hints[x] for x in WHISPER_SIZES].index(cb.get())]
             if size != CFG["whisper"]:
+                if not hw_confirm_heavy(size):
+                    return
                 CFG["whisper"] = size
                 save_settings()
                 for v in list(self.views):
@@ -2172,6 +2174,15 @@ class App:
         row(2, "Распознавание (tiny быстро … large-v3-turbo / large-v3 точно)", cw)
         row(3, "Озвучка", ce)
         row(4, "Голос", V.cv)
+
+        def hw_pick():
+            r = hw_recommend()
+            CFG["whisper"] = r["whisper"]; CFG["threads"] = r["threads"]; CFG["hw_done"] = True
+            V.v_whisper.set(r["whisper"])
+            save_settings()
+            self.refresh_models_state()
+            self.set_status(hw_text(r) + (" Нажмите «Скачать модели»." if not HUB.ready(r["whisper"]) else " Модель уже скачана."))
+        row(5, "Автоподбор модели", ttk.Button(f, text="Подобрать модель под мой ПК", command=hw_pick))
 
         def pick_src(_=None):
             n = V.v_src.get()
