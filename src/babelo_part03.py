@@ -449,6 +449,7 @@ class SpeechLine:
         while self.q:
             it, t0 = self.q.pop(0)
             if not CFG.get("pause_speech") and pos_ms is not None and pos_ms > it.end + 8000:
+                log("озвучка: фраза пропущена — отстали на %d с" % ((pos_ms - it.end) // 1000))
                 self.hint()                                            # слишком отстали: фразу пропускаем, а не говорим невпопад
                 continue
             self.current = it
@@ -457,6 +458,7 @@ class SpeechLine:
                 self.tts.say_now(it.speak, CFG["target"], int(min(220, max(it.pct, int(CFG["speed"])) * max(1.0, rate))), it.mp3)
             except Exception as e:
                 log("озвучка: %s" % e)
+                self.tts.stop_now()
             if time.time() - t0 > 1.5:
                 self.hint()
             return

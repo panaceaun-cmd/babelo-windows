@@ -1027,8 +1027,10 @@ class Engine:
                 if id(it) in self.spoken or pos < it.start - 250:
                     continue
                 self.spoken.add(id(it))
-                if pos <= it.end + 1500:                           # не опоздавшие фразы
+                if pos <= it.end + 6000:                           # не слишком опоздавшие фразы (раньше 1,5 с — речь терялась молча)
                     line.add(it)
+                else:
+                    log("озвучка: фраза опоздала на %d с и пропущена (перевод готовился слишком долго)" % ((pos - it.end) // 1000))
             line.pump(pos)
             over = line.busy() and (bool(line.q) or (line.current is not None and pos > line.current.end + 200))
             if over and CFG.get("pause_speech"):                   # приостанавливаем видео, пока фраза не договорит

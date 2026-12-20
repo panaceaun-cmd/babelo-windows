@@ -17,7 +17,7 @@ if os.name != "nt":
     print("Video Translation работает только в Windows")
     sys.exit(1)
 
-APP_VERSION = "2026-12-20.3"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
+APP_VERSION = "2026-12-20.4"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
 
 
 def _overlay_bootstrap():
@@ -1109,8 +1109,13 @@ def sapi_rate(pct):
 
 def play_mp3_async(path, volume):
     alias = "bab%d" % (time.time_ns() % 10 ** 9)
+    if not os.path.exists(path) or os.path.getsize(path) < 200:
+        raise RuntimeError("файл озвучки пустой")
     mci_open(path, alias, volume)
-    mci("play " + alias)
+    err, _ = mci("play " + alias)
+    if err:
+        mci("close " + alias)
+        raise RuntimeError("не удалось проиграть звук (MCI %d)" % err)
     return alias
 
 def mp3_playing(alias):
@@ -1120,6 +1125,9 @@ def mp3_playing(alias):
 def mp3_close(alias):
     mci("stop " + alias)
     mci("close " + alias)
+
+EDGE_SLOT = threading.Semaphore(2)
+EDGE_FAILS = [0]
 
 class Tts:
     """Голос Windows (SAPI, офлайн) или Edge (онлайн, качественнее). Один объект — на один поток."""
@@ -1170,9 +1178,25 @@ class Tts:
         rate = "%+d%%" % max(-50, min(100, int(pct) - 100))
 
         async def gen():
-            await edge_tts.Communicate(text, voice, rate=rate).save(path)
-        asyncio.run(gen())
-        return path
+            await asyncio.wait_for(edge_tts.Communicate(text, voice, rate=rate).save(path), 20)
+        last = None
+        with EDGE_SLOT:                                    # не больше двух запросов сразу: иначе сервер начинает отказывать
+            for k in range(3):
+                try:
+                    asyncio.run(gen())
+                    if os.path.exists(path) and os.path.getsize(path) > 200:
+                        EDGE_FAILS[0] = 0
+                        return path
+                    last = RuntimeError("пустой ответ")
+                except Exception as e:
+                    last = e
+                try:
+                    os.remove(path)
+                except Exception:
+                    pass
+                time.sleep(0.4 * (k + 1))
+        EDGE_FAILS[0] += 1
+        raise RuntimeError("Edge: %s" % (last or "нет ответа"))
 
     def neural_file(self, text, lang, pct):
         mid = neural_id(lang)
@@ -1195,6 +1219,11 @@ class Tts:
                 return self.neural_file(text, lang, pct)
         except Exception as e:
             log("озвучка (%s): %s" % (eng, e))
+            if eng == "edge":                              # онлайн-голос не отвечает: пробуем нейроголос, иначе голос Windows
+                try:
+                    return self.neural_file(text, lang, pct)
+                except Exception:
+                    pass
         return None
 
     def speak(self, text, lang, stop_evt, pct=None):
@@ -1236,14 +1265,34 @@ class Tts:
     def say_now(self, text, lang, pct, mp3=None):
         """Начинает говорить сразу и не ждёт (для режимов с перемоткой видео)."""
         self.stop_now()
+        self.t_start = time.time()
         if mp3:
-            self.alias = play_mp3_async(mp3, int(CFG["volume"]))
-            return
-        sp = self._prepare(lang, pct)
-        sp.Speak(text, 3)                                  # асинхронно, предыдущую фразу обрезает
+            try:
+                self.alias = play_mp3_async(mp3, int(CFG["volume"]))
+                return
+            except Exception as e:
+                log("звук не проигрался (%s) — говорю голосом Windows" % e)
+                self.alias = None
+        for attempt in (1, 2):
+            try:
+                sp = self._prepare(lang, pct)
+                sp.Speak(text, 3)                          # асинхронно, предыдущую фразу обрезает
+                return
+            except Exception as e:
+                log("голос Windows (попытка %d): %s" % (attempt, e))
+                self.sapi = None                           # пересоздаём голос: сбой COM бывает разовым
+                try:
+                    com_init()
+                except Exception:
+                    pass
+        raise RuntimeError("ни один голос не смог заговорить")
 
     def busy(self):
         try:
+            if time.time() - getattr(self, "t_start", time.time()) > 45:
+                self.stop_now()                            # фраза «зависла» — освобождаем голос, чтобы озвучка не вставала
+                self.t_start = time.time()
+                return False
             if self.alias:
                 return mp3_playing(self.alias)
             if self.sapi is not None:
