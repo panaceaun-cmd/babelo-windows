@@ -97,6 +97,13 @@ class Launcher:
         self.note.pack(side="left", padx=10)
         tk.Button(foot, text="Закрыть (Esc)", command=self.close, bg="#27406e", fg=FG, bd=0, padx=12, pady=4,
                   activebackground="#3a5a96", activeforeground=FG).pack(side="left", padx=10)
+        acts = tk.Frame(self.win, bg=BG)
+        acts.grid(row=5, column=0, columnspan=2, pady=(0, 12))
+        for key, text, col in (("settings", "Настройки", "#27406e"), ("restart", "Перезапустить программу", "#7a5a12"),
+                               ("quit", "Полное закрытие программы", "#7a1f1f")):
+            if key in self.actions:
+                tk.Button(acts, text=text, command=lambda k=key: self.run_action(k), bg=col, fg=FG, bd=0, padx=14, pady=6,
+                          font=("Segoe UI", 10, "bold"), activebackground="#555", activeforeground=FG).pack(side="left", padx=6)
         self.win.bind("<Escape>", lambda e: self.close())
         self.win.protocol("WM_DELETE_WINDOW", self.close)
         self.win.update_idletasks()
@@ -123,6 +130,14 @@ class Launcher:
         except Exception as e:
             from tkinter import messagebox
             messagebox.showerror("Super Translation", "Не удалось открыть «%s»: %s" % (card["title"], e))
+
+    def run_action(self, key):
+        self.close()
+        try:
+            self.actions[key]()
+        except Exception as e:
+            from tkinter import messagebox
+            messagebox.showerror("Super Translation", str(e))
 
     def close(self):
         try:

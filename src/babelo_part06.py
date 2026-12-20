@@ -1444,10 +1444,8 @@ class App:
             self.restart_program()
         elif foreground_external_browser(self.browser.profile, self.browser.proc.pid if self.browser.proc else None):
             threading.Thread(target=self.external_flow, daemon=True).start()          # F10 в обычном браузере: перевести это видео
-        elif self.engine is None and self.filesess is None and not self.starting:
-            self.show_launcher()                                  # F10 без перевода: меню Super Translation (4 направления)
         else:
-            self.menu.toggle()
+            self.show_launcher()                                  # F10: меню Super Translation (4 направления + настройки, перезапуск, закрытие)
 
     # --- Super Translation: меню направлений и запуск Subtitle Voice
     def show_launcher(self):
@@ -1456,7 +1454,8 @@ class App:
         if cur is not None and cur.alive():
             cur.close()                                           # повторное нажатие клавиши закрывает меню
             return
-        launcher.show(self.root, {"video": self.launcher_video, "subs": self.open_subtitle_voice},
+        launcher.show(self.root, {"video": self.launcher_video, "subs": self.open_subtitle_voice, "settings": self.menu.toggle,
+                       "restart": self.restart_program, "quit": self.full_close},
                       CFG.get("menu_key", "F10"), self.set_menu_key)
 
     def launcher_video(self):
