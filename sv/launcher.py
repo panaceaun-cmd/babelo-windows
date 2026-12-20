@@ -64,8 +64,21 @@ class Launcher:
         sw = self.win.winfo_screenwidth()
         cw = max(300, min(520, (sw - 140) // 2))
         self.imgs = {}
-        tk.Label(self.win, text="SUPER TRANSLATION PANACEA", bg=BG, fg=FG, font=("Segoe UI", 17, "bold")).grid(
-            row=0, column=0, columnspan=2, pady=(12, 0))
+        self.banner_img = None
+        try:
+            bp = _asset("banner_main.png")
+            if bp:
+                bw = 2 * cw + 20
+                bim = Image.open(bp).convert("RGB")
+                bim = bim.resize((bw, int(bw * bim.height / bim.width)), Image.LANCZOS)
+                self.banner_img = ImageTk.PhotoImage(bim)
+        except Exception:
+            self.banner_img = None
+        if self.banner_img is not None:
+            tk.Label(self.win, image=self.banner_img, bg=BG, bd=0).grid(row=0, column=0, columnspan=2, pady=(10, 0))
+        else:
+            tk.Label(self.win, text="SUPER TRANSLATION PANACEA", bg=BG, fg=FG, font=("Segoe UI", 17, "bold")).grid(
+                row=0, column=0, columnspan=2, pady=(12, 0))
         tk.Label(self.win, text="Выберите направление перевода — все четыре работают на одной общей базе языков, моделей и голосов",
                  bg=BG, fg="#9fb4e6", font=("Segoe UI", 10), wraplength=2 * cw).grid(row=1, column=0, columnspan=2, pady=(0, 8))
         self.btns = {}
