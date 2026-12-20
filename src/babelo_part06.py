@@ -2060,8 +2060,19 @@ class App:
     def build_settings(self, parent, dark=False, header=None):
         """ВСЕ настройки программы. Одно и то же строится в главном окне и в меню по F10 — меню единое."""
         V = SettingsView()
+        fb0 = Flow(header or parent)                               # первая строка: назад, начать перевод, стоп
+        fb0.pack(fill="x", padx=10, pady=(4, 2))
+        def go_back():
+            if header is not None:
+                self.hide_main_quiet()
+            else:
+                self.menu.hide()
+            self.show_launcher()
+        Btn(fb0, kind="navy", text="◀ Назад", command=go_back).pack(side="left", padx=2)
+        Btn(fb0, kind="green", text="▶ Начать перевод", command=self.launcher_video).pack(side="left", padx=2)
+        Btn(fb0, kind="red", text="■ Стоп", command=self.stop).pack(side="left", padx=2)
         fb = Flow(header or parent)
-        fb.pack(fill="x", padx=10, pady=(4, 2))
+        fb.pack(fill="x", padx=10, pady=(2, 2))
         Btn(fb, kind="green", text="Открыть видео/аудио файл (проигрыватель с непрерывным переводом)", command=self.pick_file).pack(side="left", padx=2)
         Btn(fb, kind="blue", text="Открыть ссылку…", command=self.pick_url).pack(side="left", padx=2)
         Btn(fb, kind="navy", text="⚙ Настройки", command=lambda: self.open_gear(parent.master.master)).pack(side="left", padx=2)
