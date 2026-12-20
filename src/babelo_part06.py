@@ -1871,7 +1871,7 @@ class App:
     def models_ok(self, captions_only):
         """Нужные модели на месте? Если нет — скачиваем ВЫБРАННЫЕ (настройки не меняем) и включаем перевод после загрузки.
         Для перевода по субтитрам модель распознавания не нужна."""
-        need_w = not captions_only and not HUB.whisper_ready(CFG["whisper"])
+        need_w = not captions_only and not online_mode() and not HUB.whisper_ready(CFG["whisper"])
         need_t = not HUB.translator_ready()
         if not (need_w or need_t):
             return True
@@ -2181,8 +2181,60 @@ class App:
             V.v_whisper.set(r["whisper"])
             save_settings()
             self.refresh_models_state()
-            self.set_status(hw_text(r) + (" Нажмите «Скачать модели»." if not HUB.ready(r["whisper"]) else " Модель уже скачана."))
+            if not HUB.whisper_ready(r["whisper"]) and (CFG.get("offline") or messagebox.askyesno("Модель", hw_text(r) + "\n\nСкачать её сейчас (для офлайн-режима)?")):
+                self.download(whisper=True)
+                self.set_status(hw_text(r) + " Скачиваю — прогресс на полосе загрузки.")
+            else:
+                self.set_status(hw_text(r))
         row(5, "Автоподбор модели", ttk.Button(f, text="Подобрать модель под мой ПК", command=hw_pick))
+        MODES = ["Онлайн — ничего скачивать не нужно", "Офлайн — работает без интернета (нужны модели)"]
+        V.v_mode = tk.StringVar(value=MODES[1] if CFG.get("offline") else MODES[0])
+        cm = ttk.Combobox(f, textvariable=V.v_mode, values=MODES, state="readonly")
+        row(6, "Режим перевода", cm)
+
+        def pick_mode(_=None):
+            off = V.v_mode.get() == MODES[1]
+            if off == bool(CFG.get("offline")):
+                return
+            if off:
+                r = hw_recommend()
+                size = CFG["whisper"] if HUB.whisper_ready(CFG["whisper"]) else r["whisper"]
+                need = []
+                if not HUB.whisper_ready(size):
+                    need.append("• распознавание речи «%s» (≈%d МБ)" % (size, WH_MB.get(size, 500)))
+                if not HUB.translator_local():
+                    need.append("• перевод NLLB (≈620 МБ)")
+                mid = neural_id(CFG["target"])
+                if mid and not neural_ready(mid):
+                    need.append("• нейроголос (≈60 МБ)")
+                if need and not messagebox.askyesno("Офлайн-режим", "Офлайн-режим работает без интернета, но нужно скачать:\n%s\n\n%s\n\nСкачать "
+                                                    "рекомендованные модели сейчас?" % ("\n".join(need), hw_text(r))):
+                    V.v_mode.set(MODES[0])
+                    return
+                CFG["offline"] = True
+                HUB.force_local = False
+                CFG["whisper"] = size
+                V.v_whisper.set(size)
+                if CFG["engine"] == "edge":
+                    CFG["engine"] = "neural" if mid else "sapi"
+                    V.v_engine.set(label_of(ENGINES, CFG["engine"]))
+                    fill_voices(reset=True)
+                save_settings()
+                self.refresh_models_state()
+                if need:
+                    self.download(whisper=True)
+                    self.ensure_voice_async()
+                self.set_status("Офлайн-режим включён." + (" Скачиваю модели — прогресс на полосе загрузки." if need else ""))
+            else:
+                CFG["offline"] = False
+                if CFG["engine"] == "neural":
+                    CFG["engine"] = "edge"
+                    V.v_engine.set(label_of(ENGINES, "edge"))
+                    fill_voices(reset=True)
+                save_settings()
+                self.refresh_models_state()
+                self.set_status("Онлайн-режим: нужен интернет, модели скачивать не нужно. Для «Авто» точнее выбрать язык оригинала вручную.")
+        cm.bind("<<ComboboxSelected>>", pick_mode)
 
         def pick_src(_=None):
             n = V.v_src.get()

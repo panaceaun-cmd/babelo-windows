@@ -17,7 +17,7 @@ if os.name != "nt":
     print("Video Translation работает только в Windows")
     sys.exit(1)
 
-APP_VERSION = "2026-12-20.1"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
+APP_VERSION = "2026-12-20.2"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
 
 
 def _overlay_bootstrap():
@@ -123,8 +123,8 @@ WHISPER_SIZES = ["tiny", "base", "small", "medium", "large-v3-turbo", "large-v3"
 WHISPER_REPOS = {"large-v3-turbo": "mobiuslabsgmbh/faster-whisper-large-v3-turbo"}      # остальные — Systran/faster-whisper-<размер>
 TEST_PHRASE = {"ru": "Привет! Это проверка голоса Video Translation.", "en": "Hello! This is a Video Translation voice test."}
 
-DEFAULTS = {"target": "ru", "source": "auto", "whisper": "small", "phrase_sec": 5, "pause_ms": 400,
-            "speed": 100, "volume": 100, "mute_original": True, "engine": "sapi", "voice": "", "threads": 4, "github_token": "",
+DEFAULTS = {"target": "ru", "source": "auto", "whisper": "small", "offline": False, "phrase_sec": 5, "pause_ms": 400,
+            "speed": 100, "volume": 100, "mute_original": True, "engine": "edge", "voice": "", "threads": 4, "github_token": "",
             "mode": "continuous", "pause_s": 2, "repeats": 1, "block_sec": 60, "subs": "translated",
             "esc_stops": True, "orig_vol": 15, "text_src": "auto", "ext_prompted": False,
             "br_home": "https://www.google.com", "br_auto": True, "br_remember": True,
@@ -516,6 +516,77 @@ def launch_updater(zip_path):
                       "-Zip", zip_path, "-App", app_dir, "-Data", DATA],
                      creationflags=0x00000010, close_fds=True)                  # CREATE_NEW_CONSOLE: окно видно
 
+# ---------------------------------------------------------------- онлайн-режим (по умолчанию): ничего скачивать не нужно
+def online_mode():
+    return not CFG.get("offline", False)
+
+_G_STT_KEY = "AIzaSyBOti4mM-6x9WDnZIjIeyEU21OpBXqWBgw"        # общедоступный ключ Chromium; неофициальный бесплатный доступ, у Google есть лимиты
+_G_STT = {"en": "en-US", "ru": "ru-RU", "es": "es-ES", "de": "de-DE", "fr": "fr-FR", "it": "it-IT", "pt": "pt-BR", "pl": "pl-PL",
+          "uk": "uk-UA", "tr": "tr-TR", "zh": "zh-CN", "ja": "ja-JP", "ko": "ko-KR", "ar": "ar-SA", "hi": "hi-IN", "nl": "nl-NL",
+          "cs": "cs-CZ", "sv": "sv-SE", "da": "da-DK", "fi": "fi-FI", "el": "el-GR", "he": "he-IL", "hu": "hu-HU", "id": "id-ID",
+          "ro": "ro-RO", "bg": "bg-BG", "vi": "vi-VN", "th": "th-TH", "sk": "sk-SK", "hr": "hr-HR", "ca": "ca-ES", "lt": "lt-LT",
+          "lv": "lv-LV", "sl": "sl-SI", "et": "et-EE", "fa": "fa-IR", "bn": "bn-BD", "ur": "ur-PK", "nb": "nb-NO", "sr": "sr-RS"}
+_G_TR = {"zh": "zh-CN", "nb": "no", "he": "iw"}
+_ONLINE_AUTO = ["en", "ru", "es", "de", "fr", "zh", "ja", "ar", "pt", "tr", "uk", "it"]
+_online_last = ["en"]
+
+def _http(url, data=None, headers=None, timeout=15):
+    import urllib.request
+    h = {"User-Agent": "Mozilla/5.0"}
+    h.update(headers or {})
+    with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=h), timeout=timeout) as r:
+        return r.read()
+
+def online_stt(audio, lang):
+    """Распознавание речи Google (без ключа пользователя). audio — float32, 16 кГц."""
+    pcm = (np.clip(audio, -1.0, 1.0) * 32767).astype("<i2").tobytes()
+    code = _G_STT.get(lang)
+    if not code:
+        raise RuntimeError("язык %s не поддерживается онлайн-распознаванием" % lang)
+    url = "https://www.google.com/speech-api/v2/recognize?client=chromium&lang=%s&key=%s&maxresults=1&pFilter=0" % (
+        code, CFG.get("google_stt_key") or _G_STT_KEY)
+    raw = _http(url, pcm, {"Content-Type": "audio/l16; rate=16000"})
+    for line in raw.decode("utf-8", "ignore").splitlines():
+        try:
+            j = json.loads(line)
+        except Exception:
+            continue
+        for r in j.get("result") or []:
+            alts = r.get("alternative") or []
+            if alts and alts[0].get("transcript"):
+                return alts[0]["transcript"].strip()
+    return ""
+
+def online_transcribe(audio, language):
+    if language:
+        return online_stt(audio, language), language
+    tried = []
+    for cand in ([_online_last[0]] + _ONLINE_AUTO):               # язык «Авто»: пробуем последний удачный, потом частые
+        if cand in tried:
+            continue
+        tried.append(cand)
+        if len(tried) > 4:
+            break
+        text = online_stt(audio, cand)
+        if text:
+            _online_last[0] = cand
+            return text, cand
+    return "", _online_last[0]
+
+def online_translate(text, src, tgt):
+    """Перевод Google (без ключа пользователя)."""
+    import urllib.parse
+    sl = _G_TR.get(src, src) if src else "auto"
+    tl = _G_TR.get(tgt, tgt)
+    out = []
+    for chunk in [p for p in re.split(r"(?<=[.!?…。！？])\s+", text) if p.strip()] or [text]:
+        url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=%s&tl=%s&dt=t" % (sl, tl)
+        j = json.loads(_http(url, urllib.parse.urlencode({"q": chunk[:1500]}).encode("utf-8")).decode("utf-8"))
+        out.append("".join(seg[0] for seg in (j[0] or []) if seg and seg[0]))
+    return " ".join(x.strip() for x in out if x.strip())
+
+WH_MB = {"tiny": 75, "base": 145, "small": 480, "medium": 1500, "large-v3-turbo": 1600, "large-v3": 3000}
+
 class ModelHub:
     def __init__(self):
         self.whisper = None
@@ -524,22 +595,33 @@ class ModelHub:
         self.sp = None
         self.lock = threading.Lock()
         self.rev_cache = {}
+        self.force_local = False                    # онлайн не ответил, а локальные модели есть — работаем ими
 
     @staticmethod
     def whisper_dir(size):
         return os.path.join(MODELS_DIR, "whisper-" + size)
 
     def ready(self, size):
+        if online_mode():
+            return True
         return (os.path.exists(os.path.join(self.whisper_dir(size), "model.bin"))
                 and os.path.exists(os.path.join(NLLB_DIR, "model.bin")))
 
     def translator_ready(self):
+        if online_mode():
+            return True
         return os.path.exists(os.path.join(NLLB_DIR, "model.bin"))
 
     def whisper_ready(self, size):
         return os.path.exists(os.path.join(self.whisper_dir(size), "model.bin"))
 
     def download(self, size, progress, cancel, whisper=True):
+        if whisper and online_mode():          # онлайн: переводчик NLLB не нужен, качаем только выбранную модель
+            fetch_repo(WHISPER_REPOS.get(size) or "Systran/faster-whisper-%s" % size,
+                       ["config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*"],
+                       self.whisper_dir(size), "Распознавание речи (Whisper %s)" % size, progress, cancel)
+            progress("Модель готова ✓", 1.0)
+            return
         if whisper:
             fetch_repo(WHISPER_REPOS.get(size) or "Systran/faster-whisper-%s" % size,
                        ["config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*"],
@@ -550,6 +632,8 @@ class ModelHub:
         progress("Модели готовы ✓", 1.0)
 
     def load(self, size, threads):
+        if online_mode() and not self.force_local:
+            return
         with self.lock:
             from faster_whisper import WhisperModel
             key = (size, threads)
@@ -569,6 +653,8 @@ class ModelHub:
 
     def load_nllb(self, threads):
         """Только переводчик (для расширения браузера): без модели распознавания."""
+        if online_mode() and not self.force_local:
+            return
         with self.lock:
             if self.nllb is None:
                 import ctranslate2
@@ -593,6 +679,14 @@ class ModelHub:
             self.load_nllb(int(CFG["threads"]))
 
     def transcribe(self, audio, language):
+        if online_mode() and not self.force_local:
+            try:
+                return online_transcribe(audio, language)
+            except Exception as e:
+                if not self.whisper_ready(CFG["whisper"]):
+                    raise RuntimeError("онлайн-распознавание недоступно (%s). Проверьте интернет или включите офлайн-режим" % str(e)[:80])
+                log("онлайн-распознавание недоступно (%s) — перехожу на локальную модель" % str(e)[:80])
+                self.force_local = True
         self._ensure(True)
         with self.lock:                                    # если модель прямо сейчас перезагружается — ждём
             w = self.whisper
@@ -623,7 +717,26 @@ class ModelHub:
                 groups[-1].append(i)
         return groups
 
+    def _online_tr(self, text, src, tgt):
+        """Онлайн-перевод; None — недоступен и есть локальная модель (используем её)."""
+        if not online_mode() or self.force_local:
+            return None
+        try:
+            return online_translate(text, src, tgt)
+        except Exception as e:
+            if not self.translator_local():
+                raise RuntimeError("онлайн-перевод недоступен (%s). Проверьте интернет или включите офлайн-режим" % str(e)[:80])
+            log("онлайн-перевод недоступен (%s) — перехожу на локальную модель" % str(e)[:80])
+            self.force_local = True
+            return None
+
+    def translator_local(self):
+        return os.path.exists(os.path.join(NLLB_DIR, "model.bin"))
+
     def translate_plain(self, text, src, tgt):
+        r = self._online_tr(text, src, tgt)
+        if r is not None:
+            return r
         self._ensure(False)
         s_code, t_code = LANGS[src][1], LANGS[tgt][1]
         out = []
@@ -638,6 +751,9 @@ class ModelHub:
 
     def translate_aligned(self, text, src, tgt):
         """Перевод + список (слово перевода, слово оригинала) по вниманию модели; слово оригинала может быть None."""
+        r = self._online_tr(text, src, tgt)
+        if r is not None:
+            return r, [(w, None) for w in r.split()]
         self._ensure(False)
         s_code, t_code = LANGS[src][1], LANGS[tgt][1]
         pairs, parts = [], []

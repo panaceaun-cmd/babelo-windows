@@ -13,8 +13,10 @@
             CFG["whisper"] = V.v_whisper.get()
             save_settings()
             self.refresh_models_state()
-            if not HUB.ready(CFG["whisper"]):
-                self.set_status("Для модели %s нужна загрузка — нажмите «Скачать модели»." % CFG["whisper"])
+            if not HUB.whisper_ready(CFG["whisper"]):
+                self.download(whisper=True)                              # выбранную вручную модель скачиваем сами
+                self.set_status("Скачиваю модель %s (≈%d МБ) — прогресс на полосе загрузки.%s" % (
+                    CFG["whisper"], WH_MB.get(CFG["whisper"], 500), "" if CFG.get("offline") else " Она используется в офлайн-режиме."))
 
         def pick_engine(_=None):
             CFG["engine"] = key_of(ENGINES, V.v_engine.get())
@@ -310,7 +312,8 @@
     def refresh_models_state(self):
         w = os.path.exists(os.path.join(HUB.whisper_dir(CFG["whisper"]), "model.bin"))
         n = os.path.exists(os.path.join(NLLB_DIR, "model.bin"))
-        self.vset("models_lbl", text="Модели:  распознавание (%s) — %s     перевод (NLLB) — %s" % (
+        self.vset("models_lbl", text=("Режим: ОНЛАЙН (скачивать ничего не нужно).   Офлайн-модели: " if online_mode() else "Режим: ОФЛАЙН.   Модели:  ") +
+                  "распознавание (%s) — %s     перевод (NLLB) — %s" % (
             CFG["whisper"], "✓ скачано" if w else "✗ нет", "✓ скачано" if n else "✗ нет"))
 
     def _on_progress(self, text, frac):

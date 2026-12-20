@@ -257,7 +257,7 @@ class LocalServer:
         src, tgt = body.get("src"), body.get("tgt")
         if src not in LANGS or tgt not in LANGS:
             raise ValueError("язык не поддерживается")
-        if not os.path.exists(os.path.join(NLLB_DIR, "model.bin")):
+        if not HUB.translator_ready():
             raise RuntimeError("модель перевода ещё не скачана — нажмите «Скачать модели» в Video Translation")
         HUB.load_nllb(int(CFG["threads"]))
         out = []
@@ -309,7 +309,7 @@ class LocalServer:
                         src, tgt = body.get("src"), body.get("tgt")
                         if src not in LANGS or tgt not in LANGS:
                             raise ValueError("язык не поддерживается")
-                        if not os.path.exists(os.path.join(NLLB_DIR, "model.bin")):
+                        if not HUB.translator_ready():
                             raise RuntimeError("модель перевода ещё не скачана")
                         HUB.load_nllb(int(CFG["threads"]))
                         self._send(200, {"text": HUB.translate_plain(str(body.get("text", ""))[:3000], src, tgt)})
