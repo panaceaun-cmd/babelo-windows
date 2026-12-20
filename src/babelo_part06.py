@@ -2224,6 +2224,7 @@ class App:
                 if need:
                     self.download(whisper=True)
                     self.ensure_voice_async()
+                upd_hint()
                 self.set_status("Офлайн-режим включён." + (" Скачиваю модели — прогресс на полосе загрузки." if need else ""))
             else:
                 CFG["offline"] = False
@@ -2233,13 +2234,28 @@ class App:
                     fill_voices(reset=True)
                 save_settings()
                 self.refresh_models_state()
-                self.set_status("Онлайн-режим: нужен интернет, модели скачивать не нужно. Для «Авто» точнее выбрать язык оригинала вручную.")
+                upd_hint()
+                self.set_status("Онлайн-режим: нужен интернет, модели скачивать не нужно. При ручном выборе языка оригинала перевод быстрее и с меньшим числом ошибок.")
         cm.bind("<<ComboboxSelected>>", pick_mode)
+        hint_lbl = ttk.Label(f, text="", wraplength=430, justify="left", foreground="#a06000")
+        hint_lbl.grid(row=7, column=0, columnspan=2, sticky="w", padx=2, pady=(2, 4))
+
+        def upd_hint():
+            if CFG.get("offline"):
+                hint_lbl.config(text="")
+            elif CFG.get("source", "auto") == "auto":
+                hint_lbl.config(text="Совет: в онлайне «Авто» медленнее и чаще ошибается (Google не определяет язык речи, программа перебирает до 4 языков). "
+                                     "При ручном выборе языка оригинала перевод быстрее и с меньшим числом ошибок.")
+            else:
+                hint_lbl.config(text="✓ Язык оригинала выбран вручную: перевод быстрее и точнее.")
+        upd_hint()
+        V.upd_hint = upd_hint
 
         def pick_src(_=None):
             n = V.v_src.get()
             CFG["source"] = "auto" if n == "Авто" else codes[names.index(n)]
             save_settings()
+            upd_hint()
 
         def fill_voices(_=None, reset=False):
             lang = CFG["target"]
