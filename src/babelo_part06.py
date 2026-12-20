@@ -1444,8 +1444,10 @@ class App:
             self.restart_program()
         elif foreground_external_browser(self.browser.profile, self.browser.proc.pid if self.browser.proc else None):
             threading.Thread(target=self.external_flow, daemon=True).start()          # F10 в обычном браузере: перевести это видео
+        elif self.engine is not None or self.filesess is not None or self.starting:
+            self.menu.toggle()                                    # идёт перевод: меню этого направления (Video Translation)
         else:
-            self.show_launcher()                                  # F10: меню Super Translation (4 направления + настройки, перезапуск, закрытие)
+            self.show_launcher()                                  # ничего не происходит: меню Super Translation (4 направления)
 
     # --- Super Translation: меню направлений и запуск Subtitle Voice
     def show_launcher(self):
@@ -1459,11 +1461,21 @@ class App:
                       CFG.get("menu_key", "F10"), self.set_menu_key)
 
     def launcher_video(self):
-        """Кнопка «Video Translation» в меню: то же, что раньше делало первое нажатие F10."""
+        """Карточка «Video Translation» в меню 4 направлений: открывает меню этого направления (Начать перевод / Стоп / настройки)."""
+        self.menu.show()
+
+    def start_video(self):
+        """Кнопка «Начать перевод»: меню сворачивается, перевод начинается."""
+        try:
+            self.menu.hide()
+        except Exception:
+            pass
+        try:
+            self.hide_main_quiet()
+        except Exception:
+            pass
         if self.engine is None and self.filesess is None and not self.starting:
-            self.start()
-        else:
-            self.show_main()
+            self.start()                                          # уже идёт перевод — меню просто сворачивается
 
     def set_menu_key(self, name):
         CFG["menu_key"] = name
@@ -2079,7 +2091,7 @@ class App:
                 self.menu.hide()
             self.show_launcher()
         Btn(fb0, kind="navy", text="◀ Назад", command=go_back).pack(side="left", padx=2)
-        Btn(fb0, kind="green", text="▶ Начать перевод", command=self.launcher_video).pack(side="left", padx=2)
+        Btn(fb0, kind="green", text="▶ Начать перевод", command=self.start_video).pack(side="left", padx=2)
         Btn(fb0, kind="red", text="■ Стоп", command=self.stop).pack(side="left", padx=2)
         fb = Flow(header or parent)
         fb.pack(fill="x", padx=10, pady=(2, 2))
