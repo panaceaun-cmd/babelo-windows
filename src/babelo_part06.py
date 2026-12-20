@@ -1510,8 +1510,11 @@ class App:
             if url and not re.match(r"^[a-z][a-z0-9+.-]*://", url, re.I) and " " not in url and "." in url:
                 url = "https://" + url
             if not re.match(r"^https?://", url or ""):
-                self.ui(self.set_status, "Не удалось получить ссылку на видео. Откройте страницу с видео в браузере и нажмите F10 снова.")
+                log("F10 в браузере: ссылку получить не удалось (получено: %r)" % (url or "")[:80])
+                self.ui(self.set_status, "Не удалось получить ссылку на видео из браузера. Вставьте ссылку вручную.")
+                self.ui(self.pick_url)                                  # запасной путь: окно «Открыть ссылку…»
                 return
+            log("F10 в браузере: ссылка получена: %s" % url[:120])
             self.ui(self.open_external_video, url)
         except Exception as e:
             log(traceback.format_exc())
@@ -1546,11 +1549,18 @@ class App:
             return
         if time.time() > w["until"]:
             self._ext_wait = None
+            tabs = list(BRIDGE.builtin_tabs())
+            log("встроенное окно: видео не опознано за 90 с; вкладки: %s" % [(t, BRIDGE.tab_state(t).get("vkey"), BRIDGE.tab_state(t).get("state")) for t in tabs])
+            if tabs:                                                   # страница открылась, но адрес в ней записан иначе (YouTube меняет ссылку): всё равно включаем перевод
+                self._force_pin = tabs[0]
+                self.stop()
+                self.start()
+                return
             self.set_status("Видео не загрузилось во встроенном окне. Нажмите F10 в браузере ещё раз.")
             return
         for tid in BRIDGE.builtin_tabs():
             vk = BRIDGE.tab_state(tid).get("vkey")
-            if vk == w["key"] or (vk and vk != w["old"].get(tid) and time.time() - w["t0"] > 4):
+            if vk == w["key"] or (vk and vk != w["old"].get(tid) and time.time() - w["t0"] > 4) or (vk and time.time() - w["t0"] > 12):
                 BRIDGE.send("pause", None, {"tab": tid})               # видео ждёт, пока подготовится перевод
                 self._ext_wait = None
                 self._force_pin = tid
