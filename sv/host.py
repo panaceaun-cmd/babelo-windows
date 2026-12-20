@@ -63,6 +63,16 @@ def data_dir():
     return _need("data_dir")()
 
 
+def show_launcher():
+    """Меню Super Translation (4 направления)."""
+    try:
+        req = urllib.request.Request("http://127.0.0.1:%d/app/launcher" % PORT, data=b"{}",
+                                     headers={"Content-Type": "application/json"})
+        urllib.request.urlopen(req, timeout=5).read()
+    except Exception:
+        pass
+
+
 def show_main():
     """Показать главное окно Super Translation (там обновления, языки, настройки всех направлений)."""
     try:

@@ -301,6 +301,10 @@ class LocalServer:
                     elif self.path == "/media/result":
                         BRIDGE.put_result(int(body.get("id", 0)), body.get("data"))
                         self._send(200, {})
+                    elif self.path == "/app/launcher":                         # кнопка «Назад» в Subtitle Voice
+                        if APP_REF is not None:
+                            APP_REF.ui(APP_REF.show_launcher)
+                        self._send(200, {"ok": True})
                     elif self.path == "/app/show":
                         if APP_REF is not None:
                             APP_REF.ui(APP_REF.show_main)

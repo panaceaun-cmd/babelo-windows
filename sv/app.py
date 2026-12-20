@@ -191,6 +191,7 @@ class App(ExtrasMixin, AreasMixin, ProfilesMixin):
         tk.Label(info, textvariable=self.hint_var, bg=YEL, fg=Pl["head_hint"], wraplength=700, justify="left").pack(anchor="w")
         row = ttk.Frame(top)
         row.pack(fill="x")
+        ttk.Button(row, text="◀ Назад", command=self.back_to_menu, style="Navy.TButton").pack(side="left", padx=(0, 6))
         self.start_btn = ttk.Button(row, command=self.toggle, style="Green.TButton")
         self.start_btn.pack(side="left")
         ttk.Button(row, text="Выбрать область субтитров", command=self.pick_region, style="Orange.TButton").pack(side="left", padx=8)
@@ -588,6 +589,15 @@ class App(ExtrasMixin, AreasMixin, ProfilesMixin):
         except Exception:
             base = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "Babelo")
         return os.path.join(base, name)
+
+    def back_to_menu(self):
+        """«Назад»: окно Subtitle Voice убирается, открывается меню с выбором 4 программ."""
+        from sv import host
+        threading.Thread(target=host.show_launcher, daemon=True).start()
+        try:
+            self.root.withdraw()
+        except Exception:
+            pass
 
     def publish_state(self):
         """Главная программа узнаёт, озвучивает ли Subtitle Voice прямо сейчас (меню по F10 зависит от этого)."""
