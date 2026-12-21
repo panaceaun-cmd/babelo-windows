@@ -206,7 +206,7 @@ class TalkWindow:
         # верхняя полоса: общие кнопки
         tools = tk.Frame(self.win, bg=P["bg"]); tools.pack(fill="x", padx=8, pady=(6, 0))
         self.btn(tools, "◀ Назад", "neutral", self.back, pady=3).pack(side="left", padx=4)
-        for glyph, cmd in (("⭐", self.fav), ("🔊", self.say_last), ("📋", self.copy_last), ("🕘", self.history), ("🎓", self.open_lecture)):
+        for glyph, cmd in (("⭐", self.fav), ("🔊", self.say_last), ("📋", self.copy_last), ("🕘", self.history), ("🎓", self.open_lecture), ("🎙️", self.open_dictaphone)):
             self.icon(tools, glyph, P["deep"], cmd).pack(side="left", padx=3)
         self.icon(tools, "⚙️", P["neutral"], self.menu).pack(side="right", padx=4)
         self.btn(tools, "✕ Очистить", "neutral", self.clear, pady=3).pack(side="right", padx=4)
@@ -611,6 +611,7 @@ class TalkWindow:
         self.pill_window("⚙ Настройки Talking Translator", [
             ("◀ Назад в меню 4 программ", self.back, "#14288c"),
             ("🎓 Непрерывный перевод (лекция)", self.open_lecture, None),
+            ("🎙 Диктофон (речь → текст)", self.open_dictaphone, None),
             ("★ Избранное", lambda: self.history(True), None),
             ("🕘 История", self.history, None),
             ("🎨 Оформление (стиль, тёмный режим)", self.appearance, None),
@@ -650,6 +651,12 @@ class TalkWindow:
             self.api.save(); self.build()
 
     # ------------------------------------------------------------ режим «Лекция»
+    def open_dictaphone(self):
+        from sv import dictation
+        if getattr(self, "dic", None) and self.dic.alive():
+            self.dic.win.lift(); return
+        self.dic = dictation.Dictaphone(self)
+
     def open_lecture(self):
         if self.lec and self.lec.alive():
             self.lec.win.lift(); return
@@ -810,7 +817,7 @@ def active():
     """Талкинг Транслейтор «работает»: идёт запись/перевод или включена лекция (тогда F10 открывает именно это окно)."""
     cur = TalkWindow.current
     try:
-        return bool(cur and cur.win.winfo_exists() and (cur.busy or (cur.lec and cur.lec.alive() and cur.lec.running)))
+        return bool(cur and cur.win.winfo_exists() and (cur.busy or (cur.lec and cur.lec.alive() and cur.lec.running) or (getattr(cur, "dic", None) and cur.dic.alive() and cur.dic.running)))
     except Exception:
         return False
 

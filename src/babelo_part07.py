@@ -708,6 +708,14 @@ def run_subtitle_module():
             r2.update()
             assert lec.alive()
             lec.close()
+            from sv import dictation
+            assert dictation.local_fix("привет  как дела ,надеюсь", "ru") == "Привет как дела, надеюсь."
+            dic = dictation.Dictaphone(tw)
+            r2.update()
+            dic.add_text("Первая фраза."); dic.add_text("Вторая фраза."); dic.save_item()
+            assert dic.get() == "Первая фраза. Вторая фраза." and tw.cfg["dict"]["items"], "диктофон: текст не накапливается"
+            dic.translate(); r2.update(); dic.close()
+            lines.append("OK Talking Translator: dictaphone")
             tw.close()
             r2.destroy()
             lines.append("OK Talking Translator: window, styles, lecture")
