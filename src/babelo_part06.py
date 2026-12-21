@@ -1480,7 +1480,8 @@ class App:
             cur.close()                                           # повторное нажатие клавиши закрывает меню
             return
         launcher.show(self.root, {"video": self.launcher_video, "subs": self.open_subtitle_voice, "settings": self.menu.toggle,
-                       "restart": self.restart_program, "quit": self.full_close, "update": self.update_program, "talk": self.open_talk, "screen": self.open_screen},
+                       "restart": self.restart_program, "quit": self.full_close, "update": self.update_program, "talk": self.open_talk, "screen": self.open_screen,
+                       "mode": self.launcher_mode, "is_offline": lambda: bool(CFG.get("offline"))},
                       CFG.get("menu_key", "F10"), self.set_menu_key)
 
     def talk_active(self):
@@ -1534,6 +1535,43 @@ class App:
         env["SUPERTR_VERSION"] = "сборка %d" % APP_BUILD
         subprocess.Popen(cmd + ["--subtitle"], env=env, close_fds=True, creationflags=0x08000000 if os.name == "nt" else 0)
         self.set_status("Открываю Subtitle Voice…")
+
+    def launcher_mode(self, off):
+        """Онлайн / Офлайн из меню 4 программ — то же, что «Режим перевода» в настройках Video Translation."""
+        if off == bool(CFG.get("offline")):
+            return
+        if off:
+            r = hw_recommend()
+            size = CFG["whisper"] if HUB.whisper_ready(CFG["whisper"]) else r["whisper"]
+            need = []
+            if not HUB.whisper_ready(size):
+                need.append("• распознавание речи «%s» (≈%d МБ)" % (size, WH_MB.get(size, 500)))
+            if not HUB.translator_local():
+                need.append("• перевод NLLB (≈620 МБ)")
+            mid = neural_id(CFG["target"])
+            if mid and not neural_ready(mid):
+                need.append("• нейроголос (≈60 МБ)")
+            if need and not messagebox.askyesno("Офлайн-режим", "Офлайн-режим работает без интернета, но нужно скачать:\n%s\n\n%s\n\nСкачать "
+                                                "рекомендованные модели сейчас?" % ("\n".join(need), hw_text(r))):
+                return
+            CFG["offline"] = True
+            HUB.force_local = False
+            CFG["whisper"] = size
+            if CFG.get("engine") == "edge":
+                CFG["engine"] = "neural" if mid else "sapi"
+            save_settings()
+            self.refresh_models_state()
+            if need:
+                self.download(whisper=True)
+                self.ensure_voice_async()
+            self.set_status("Офлайн-режим включён." + (" Скачиваю модели — прогресс на полосе загрузки." if need else ""))
+        else:
+            CFG["offline"] = False
+            if CFG.get("engine") == "neural":
+                CFG["engine"] = "edge"
+            save_settings()
+            self.refresh_models_state()
+            self.set_status("Онлайн-режим: нужен интернет, модели скачивать не нужно.")
 
     def screen_active(self):
         p = getattr(self, "screen_proc", None)

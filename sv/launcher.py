@@ -145,7 +145,7 @@ class Launcher:
         W = max(480, min(sw - 40, 1700))                          # окно почти на всю ширину экрана
         H = max(560, sh - 110)                                    # и на всю высоту без панели задач
         hh = int(max(70, min(150, H * 0.14)))                     # высота шапки с баннером
-        foot_h = 120
+        foot_h = 120 + (150 if "mode" in actions else 0)
         ch = int(max(84, min(230, (H - hh - foot_h - 5 * 10) / 4)))
         bw = W - 40
         self.imgs = {}
@@ -179,6 +179,31 @@ class Launcher:
             b.bind("<Leave>", lambda e, k=c["key"], w=b: w.config(image=self.imgs[k][0]))
             b.bind("<Button-1>", lambda e, k=c["key"]: self.pick(k))
             self.btns[c["key"]] = b
+        if "mode" in actions:                                      # Онлайн / Офлайн — картинки, как в меню на Android
+            mbox = tk.Frame(self.win, bg=BG)
+            mbox.pack(pady=(4, 2))
+            tk.Label(mbox, text="Режим перевода (для всех направлений)", bg=BG, fg="#ffd86b", font=("Segoe UI", 11, "bold")).pack()
+            mrow = tk.Frame(mbox, bg=BG)
+            mrow.pack(pady=4)
+            mh = int(max(80, min(130, H * 0.12)))
+            self.mode_imgs, self.mode_frames = {}, {}
+            for off, fname, cap in ((False, "btn_online.png", "Онлайн — ничего скачивать не нужно"), (True, "btn_offline.png", "Офлайн — работает без интернета")):
+                fr = tk.Frame(mrow, bg=BG, padx=4, pady=4, cursor="hand2")
+                fr.pack(side="left", padx=10)
+                try:
+                    im = Image.open(_asset(fname)).convert("RGB")
+                    im = im.resize((int(mh * im.width / im.height), mh), Image.LANCZOS)
+                    self.mode_imgs[off] = ImageTk.PhotoImage(im)
+                    lb = tk.Label(fr, image=self.mode_imgs[off], bg=BG, bd=0)
+                except Exception:
+                    lb = tk.Label(fr, text=cap, bg="#1b2d57", fg=FG, padx=14, pady=24)
+                lb.pack()
+                cp = tk.Label(fr, text=cap, bg=BG, fg=FG, font=("Segoe UI", 9))
+                cp.pack()
+                for w_ in (fr, lb, cp):
+                    w_.bind("<Button-1>", lambda e, o=off: self.set_mode(o))
+                self.mode_frames[off] = fr
+            self.paint_mode()
         foot = tk.Frame(self.win, bg=BG)
         foot.pack(pady=(6, 4))
         tk.Label(foot, text="Клавиша вызова меню:", bg=BG, fg=FG, font=("Segoe UI", 10)).pack(side="left", padx=(0, 6))
@@ -205,6 +230,21 @@ class Launcher:
         self.win.geometry("%dx%d+%d+%d" % (w, h, max(0, (sw - w) // 2), max(0, (sh - h) // 3)))
         self.win.after(300, lambda: self.win.attributes("-topmost", False))
         self.win.focus_force()
+
+    def paint_mode(self):
+        """Выбранный режим обведён зелёной рамкой и помечен «●»."""
+        try:
+            off = bool(self.actions["is_offline"]())
+        except Exception:
+            off = False
+        for o, fr in self.mode_frames.items():
+            fr.config(bg="#2ecc71" if o == off else BG)
+
+    def set_mode(self, off):
+        try:
+            self.actions["mode"](off)
+        finally:
+            self.win.after(200, self.paint_mode)
 
     def _hk_changed(self, name):
         try:

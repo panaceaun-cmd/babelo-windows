@@ -206,7 +206,7 @@ class TalkWindow:
         # верхняя полоса: общие кнопки
         tools = tk.Frame(self.win, bg=P["bg"]); tools.pack(fill="x", padx=8, pady=(6, 0))
         self.btn(tools, "◀ Назад", "neutral", self.back, pady=3).pack(side="left", padx=4)
-        for glyph, cmd in (("⭐", self.fav), ("🔊", self.say_last), ("📋", self.copy_last), ("🕘", self.history), ("🎓", self.open_lecture), ("🎙️", self.open_dictaphone)):
+        for glyph, cmd in (("⭐", self.fav), ("📋", self.copy_last), ("🕘", self.history), ("🎓", self.open_lecture), ("🎙️", self.open_dictaphone)):
             self.icon(tools, glyph, P["deep"], cmd).pack(side="left", padx=3)
         self.icon(tools, "⚙️", P["neutral"], self.menu).pack(side="right", padx=4)
         self.btn(tools, "✕ Очистить", "neutral", self.clear, pady=3).pack(side="right", padx=4)
@@ -235,6 +235,13 @@ class TalkWindow:
                 c.create_image(0, 0, image=self.keep(gfx.circle(40, P["deep"], "✏️", ring=P["light"])), tags="edit")
             else:
                 c.create_text(0, 0, text="✎", font=("Segoe UI", 18), fill=P["light"], tags="edit")
+            if gfx is not None:                                       # динамик слева от микрофона: озвучить фразу этой половины
+                c.create_image(0, 0, image=self.keep(gfx.circle(64, P["deep"], "🔊", ring=P["light"])), tags="spk")
+            else:
+                c.create_text(0, 0, text="🔊", font=("Segoe UI Emoji", 26), fill=P["light"], tags="spk")
+            c.tag_bind("spk", "<Button-1>", lambda e, s=side: self.say_side(s))
+            c.tag_bind("spk", "<Enter>", lambda e, c=c: c.config(cursor="hand2"))
+            c.tag_bind("spk", "<Leave>", lambda e, c=c: c.config(cursor=""))
             c.tag_bind("edit", "<Button-1>", lambda e: self.edit_dialog())
             c.tag_bind("edit", "<Enter>", lambda e, c=c: c.config(cursor="hand2"))
             c.tag_bind("edit", "<Leave>", lambda e, c=c: c.config(cursor=""))
@@ -271,6 +278,7 @@ class TalkWindow:
         c.coords("big", w / 2, (96 + mic_cy - 62) / 2 + 10); c.itemconfigure("big", width=wl)
         c.coords("cap", w / 2, h - 8)
         c.coords("edit", w - 32, h - 34)
+        c.coords("spk", w / 2 - 112, mic_cy)
         self.mic_c = (w / 2, mic_cy)
         self.draw_mic()
 
@@ -440,6 +448,15 @@ class TalkWindow:
             return
         dst = self.dst if self.last["side"] == 0 else self.src
         threading.Thread(target=lambda: (self.api.com_init(), self.speak(t, dst)), daemon=True).start()
+
+    def say_side(self, side):
+        """Динамик у микрофона: озвучивает фразу своей половины экрана на языке этой половины."""
+        if not self.last["tr"]:
+            return
+        text = self.last["orig"] if self.last["side"] == side else self.last["tr"]
+        lang = self.src if side == 0 else self.dst
+        if text:
+            threading.Thread(target=lambda: (self.api.com_init(), self.speak(text, lang)), daemon=True).start()
 
     def copy_last(self):
         t = self.last["tr"]
