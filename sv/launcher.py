@@ -112,7 +112,7 @@ class Launcher:
                   activebackground="#3a5a96", activeforeground=FG).pack(side="left", padx=10)
         acts = tk.Frame(self.win, bg=BG)
         acts.grid(row=5, column=0, columnspan=2, pady=(0, 12))
-        for key, text, col in (("settings", "Настройки", "#27406e"), ("restart", "Перезапустить программу", "#7a5a12"),
+        for key, text, col in (("settings", "Настройки", "#27406e"), ("update", "⟳ Обновить программу", "#1f6b3a"), ("restart", "Перезапустить программу", "#7a5a12"),
                                ("quit", "Полное закрытие программы", "#7a1f1f")):
             if key in self.actions:
                 tk.Button(acts, text=text, command=lambda k=key: self.run_action(k), bg=col, fg=FG, bd=0, padx=14, pady=6,

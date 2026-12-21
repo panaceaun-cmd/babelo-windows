@@ -417,7 +417,7 @@
         except OSError:
             pass
 
-    def check_updates(self, silent=False):
+    def check_updates(self, silent=False, ask=False):
         def run():
             try:
                 build, asset = check_update()
@@ -425,11 +425,41 @@
                     self.ui(self.offer_update, build, asset, silent)
                 elif not silent:
                     self.ui(self.set_status, "У вас последняя версия (сборка %d)." % APP_BUILD)
+                    if ask:
+                        self.ui(self._say_update, "У вас последняя версия программы (сборка %d)." % APP_BUILD)
             except Exception as e:
                 log("проверка обновлений: %s" % e)
                 if not silent:
                     self.ui(self.set_status, "Не удалось проверить обновления: %s" % e)
+                    if ask:
+                        self.ui(self._say_update, "Не удалось проверить обновления: %s" % e)
         threading.Thread(target=run, daemon=True).start()
+
+    def update_program(self):
+        """Кнопка «Обновить программу» в меню 4 направлений: проверяет и, если есть новая версия, спрашивает об установке."""
+        if self.pending_local:
+            self.install_local()
+        elif self.pending_update:
+            self.offer_update(self.pending_update[0], self.pending_update[1], False)
+        else:
+            self.check_updates(False, ask=True)
+
+    def _update_parent(self):
+        """Окно-родитель для вопроса: работает, даже если главное окно скрыто (вопрос всегда виден поверх всех окон)."""
+        top = tk.Toplevel(self.root)
+        top.withdraw()
+        try:
+            top.attributes("-topmost", True)
+        except Exception:
+            pass
+        return top
+
+    def _say_update(self, text):
+        top = self._update_parent()
+        try:
+            messagebox.showinfo("Super Translation Panacea", text, parent=top)
+        finally:
+            top.destroy()
 
     def _auto_update_tick(self):
         """Раз в 6 часов тихо проверяет, не вышла ли новая версия (если включено «Обновлять автоматически»)."""
@@ -440,20 +470,26 @@
             self.root.after(6 * 3600 * 1000, self._auto_update_tick)
 
     def offer_update(self, build, asset, silent):
+        """Вышла новая версия: программа сама спрашивает, ставить ли её (модели и настройки сохраняются)."""
         self.pending_update = (build, asset)
-        if silent and CFG.get("auto_update", True) and self.engine is None and getattr(sys, "frozen", False) and CFG.get("auto_try") != build:
-            CFG["auto_try"] = build                                  # одну и ту же сборку автоматически пробуем один раз (защита от цикла)
-            save_settings()
-            self.set_status("Вышла новая версия (сборка %d). Обновляюсь автоматически…" % build)
-            self.vset("btn_update", text="Устанавливаю сборку %d…" % build)
-            self.install_update()                                   # перевод выключен — ставим без вопросов
-            return
         self.vset("btn_update", text="Установить обновление (сборка %d)" % build)
         self.set_status("Вышла новая версия (сборка %d, у вас %d). Нажмите «Установить обновление»." % (build, APP_BUILD))
-        if silent and self.root.state() != "withdrawn" and self.engine is None:
-            if messagebox.askyesno("Super Translation Panacea", "Вышла новая версия (сборка %d). Установить сейчас?\n"
-                                              "Модели и настройки сохранятся, удалять ничего не нужно." % build):
-                self.install_update()
+        if self.engine is not None or self.filesess is not None:
+            if not silent:
+                self.set_status("Вышла новая версия (сборка %d). Сначала выключите перевод, потом обновляйте." % build)
+            return
+        if silent and getattr(self, "_asked_build", 0) == build:
+            return                                                  # на эту версию уже спрашивали в этом запуске
+        self._asked_build = build
+        top = self._update_parent()
+        try:
+            yes = messagebox.askyesno("Super Translation Panacea", "Вышла новая версия программы (сборка %d, у вас %d).\n\n"
+                                      "Обновить сейчас? Программа сама скачает обновление и перезапустится.\n"
+                                      "Модели и настройки сохранятся, удалять ничего не нужно." % (build, APP_BUILD), parent=top)
+        finally:
+            top.destroy()
+        if yes:
+            self.install_update()
 
     def install_update(self):
         if not getattr(sys, "frozen", False):

@@ -1476,7 +1476,7 @@ class App:
             cur.close()                                           # повторное нажатие клавиши закрывает меню
             return
         launcher.show(self.root, {"video": self.launcher_video, "subs": self.open_subtitle_voice, "settings": self.menu.toggle,
-                       "restart": self.restart_program, "quit": self.full_close},
+                       "restart": self.restart_program, "quit": self.full_close, "update": self.update_program},
                       CFG.get("menu_key", "F10"), self.set_menu_key)
 
     def launcher_video(self):
