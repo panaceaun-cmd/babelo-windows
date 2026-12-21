@@ -3345,6 +3345,138 @@ class StatusBanner:
                 self.win.withdraw()
 
 
+# ---------------------------------------------------------------- pill buttons (the same look as in Video Translation)
+try:
+    import tkinter as _tk
+    _CanvasBase = _tk.Canvas
+except Exception:  # noqa: BLE001 — no Tk (tests on a server)
+    _tk = None
+    _CanvasBase = object
+
+
+class PillBtn(_CanvasBase):
+    """Rounded glossy button: command=, config(text=...), pack/grid like a ttk.Button."""
+    KINDS = {                       # top, bottom, text, outline
+        "blue":   ((70, 140, 255), (10, 70, 190), "#ffffff", (8, 45, 130)),
+        "green":  ((90, 215, 70), (25, 135, 25), "#ffffff", (15, 95, 15)),
+        "orange": ((255, 190, 60), (230, 100, 0), "#ffffff", (160, 70, 0)),
+        "purple": ((175, 110, 255), (95, 40, 190), "#ffffff", (65, 25, 130)),
+        "red":    ((255, 100, 95), (190, 20, 30), "#ffffff", (125, 10, 20)),
+        "navy":   ((70, 95, 200), (18, 32, 110), "#ffffff", (10, 20, 75)),
+        "gold":   ((255, 238, 110), (245, 180, 0), "#4a2a00", (170, 110, 0)),
+    }
+    _cache = {}
+    H = 36
+
+    def __init__(self, parent, text="", command=None, kind="blue", width=None):
+        try:
+            bg = parent.cget("background")
+        except Exception:  # noqa: BLE001
+            try:
+                from tkinter import ttk
+                bg = ttk.Style().lookup("TFrame", "background") or "#f0f0f0"
+            except Exception:  # noqa: BLE001
+                bg = "#f0f0f0"
+        super().__init__(parent, height=self.H, bg=bg, highlightthickness=0, bd=0, cursor="hand2")
+        self._text, self._cmd, self._kind, self._minw = text, command, (kind if kind in self.KINDS else "blue"), width
+        self._hover = self._press = False
+        self._font = ("Segoe UI", 10, "bold")
+        self._img = None
+        self.bind("<Enter>", lambda e: self._set(hover=True))
+        self.bind("<Leave>", lambda e: self._set(hover=False, press=False))
+        self.bind("<ButtonPress-1>", lambda e: self._set(press=True))
+        self.bind("<ButtonRelease-1>", self._up)
+        self._draw()
+
+    def _measure(self):
+        try:
+            import tkinter.font as tkf
+            w = tkf.Font(font=self._font).measure(self._text)
+        except Exception:  # noqa: BLE001
+            w = 8 * len(self._text)
+        w += 34
+        if self._minw:
+            w = max(w, int(self._minw) * 9)
+        return max(w, 60)
+
+    @classmethod
+    def _pill(cls, kind, w, h, hover, press):
+        key = (kind, w, h, hover, press)
+        if key in cls._cache:
+            return cls._cache[key]
+        from PIL import ImageChops, ImageTk
+        S = 3
+        top, bot, _, edge = cls.KINDS[kind]
+        if hover:
+            top = tuple(min(255, c + 28) for c in top)
+            bot = tuple(min(255, c + 22) for c in bot)
+        if press:
+            top, bot = bot, tuple(max(0, c - 25) for c in bot)
+        W, Hh = w * S, h * S
+        g = Image.new("RGB", (1, Hh))
+        for y in range(Hh):
+            t = y / (Hh - 1)
+            g.putpixel((0, y), tuple(int(top[i] + (bot[i] - top[i]) * t) for i in range(3)))
+        g = g.resize((W, Hh))
+        mask = Image.new("L", (W, Hh), 0)
+        ImageDraw.Draw(mask).rounded_rectangle([0, 0, W - 1, Hh - 1], radius=Hh // 2, fill=255)
+        img = Image.new("RGBA", (W, Hh), (0, 0, 0, 0))
+        img.paste(g, (0, 0), mask)
+        ImageDraw.Draw(img).rounded_rectangle([0, 0, W - 1, Hh - 1], radius=Hh // 2, outline=edge + (255,), width=S + 1)
+        gloss = Image.new("L", (W, Hh), 0)
+        ImageDraw.Draw(gloss).rounded_rectangle([S * 3, S * 2, W - S * 3, int(Hh * 0.48)], radius=Hh // 3, fill=70)
+        gloss = ImageChops.multiply(gloss, mask)
+        white = Image.new("RGBA", (W, Hh), (255, 255, 255, 0))
+        white.putalpha(gloss)
+        img.alpha_composite(white)
+        ph = ImageTk.PhotoImage(img.resize((w, h), Image.LANCZOS))
+        cls._cache[key] = ph
+        return ph
+
+    def _draw(self):
+        w, h = self._measure(), self.H
+        _CanvasBase.configure(self, width=w, height=h)
+        self.delete("all")
+        try:
+            self._img = self._pill(self._kind, w, h, self._hover, self._press)
+            self.create_image(0, 0, image=self._img, anchor="nw")
+            col = self.KINDS[self._kind][2]
+        except Exception:  # noqa: BLE001 — no Pillow/ImageTk: a flat button
+            self.create_rectangle(1, 1, w - 1, h - 1, fill="#e8e8e8", outline="#999")
+            col = "#000000"
+        self.create_text(w // 2, h // 2 + (1 if self._press else 0), text=self._text, fill=col, font=self._font)
+
+    def _set(self, hover=None, press=None):
+        if hover is not None:
+            self._hover = hover
+        if press is not None:
+            self._press = press
+        self._draw()
+
+    def _up(self, e):
+        was = self._press
+        self._press = False
+        self._draw()
+        if was and 0 <= e.x <= self.winfo_width() and 0 <= e.y <= self.winfo_height() and self._cmd:
+            self._cmd()
+
+    def configure(self, cnf=None, **kw):
+        if cnf:
+            kw.update(cnf)
+        redraw = False
+        if "text" in kw:
+            self._text = kw.pop("text")
+            redraw = True
+        if "command" in kw:
+            self._cmd = kw.pop("command")
+        kw.pop("width", None)
+        if kw:
+            super().configure(**kw)
+        if redraw:
+            self._draw()
+    config = configure
+
+
 class App:
     def __init__(self, forced_target=None, start_hidden=False):
         import tkinter as tk
@@ -3409,111 +3541,158 @@ class App:
             VK_LIVE: lambda: self.events.put(("live_toggle", None)),
         }, self.shot_keys, escape=lambda: self.events.put(("esc_key", None)))
 
+    # ---- look: the style and the dark mode are shared with Subtitle Voice (sv.config: ui_style, ui_dark) ----
+    @staticmethod
+    def _look():
+        try:
+            from sv.config import Config
+            c = Config.load()
+            return str(c.get("ui_style") or "banner"), bool(c.get("ui_dark"))
+        except Exception:  # noqa: BLE001
+            return "banner", False
+
+    def set_look(self, style=None, dark=None):
+        """Saves the chosen style / dark mode (the same settings as Subtitle Voice) and redraws the window at once."""
+        with contextlib.suppress(Exception):
+            from sv.config import Config
+            c = Config.load()
+            if style is not None:
+                c["ui_style"] = style
+            if dark is not None:
+                c["ui_dark"] = bool(dark)
+            c.save()
+        self._build(tab=1)
+
     # ---- main window ----
-    def _build(self):
+    def _build(self, tab=0):
         tk, ttk, root = self.tk, self.ttk, self.root
         if self.frame is not None:
             self.frame.destroy()
+        from sv import theme
+        style, dark = self._look()
+        if style not in theme.STYLES:
+            style = "banner"
+        theme.apply(root, style, dark)
+        P = theme.P
         rtl = self.ui_lang in RTL_LANGS
         anchor, justify = ("e", "right") if rtl else ("w", "left")
         root.title(tr("app_title"))
         root.resizable(False, False)
-        frame = self.frame = ttk.Frame(root, padding=14)
+        frame = self.frame = ttk.Frame(root, padding=10)
         frame.pack(fill="both", expand=True)
-        width = 500
+        width = 560
 
-        def label(text, bold=False, muted=False, pady=(0, 0)):
+        # header like in the other programs: the trade mark on the left, the banner in the centre
+        head = tk.Frame(frame, bg=P["head"], highlightbackground=P["border"], highlightthickness=3)
+        head.pack(fill="x", pady=(0, 8))
+        hrow = tk.Frame(head, bg=P["head"])
+        hrow.pack(fill="x")
+        self.logo_img = self.banner_img = None
+        try:
+            from PIL import ImageTk
+            logo = Image.open(resource_path("logo.png")).convert("RGBA")
+            logo.thumbnail((150, 70), Image.Resampling.LANCZOS)
+            self.logo_img = ImageTk.PhotoImage(logo)
+            tk.Label(hrow, image=self.logo_img, bg="white", bd=0).pack(side="left", padx=8, pady=6)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            from PIL import ImageTk
+            ban = Image.open(resource_path("st_banner.jpg")).convert("RGB")
+            ban.thumbnail((420, 130), Image.Resampling.LANCZOS)
+            self.banner_img = ImageTk.PhotoImage(ban)
+            tk.Label(hrow, image=self.banner_img, bg=P["head"], bd=0).pack(side="left", expand=True, fill="x", pady=2)
+        except Exception:  # noqa: BLE001
+            tk.Label(hrow, text=APP_NAME, bg=P["head"], fg=P["border"], font=("Georgia", 22, "bold italic")).pack(side="left", padx=10)
+        self.gear_btn = PillBtn(hrow, "⚙", lambda: self.nb.select(1), "navy", width=4)
+        self.gear_btn.pack(side="right", padx=10)
+
+        # main buttons in the form of Video Translation
+        row = ttk.Frame(frame)
+        row.pack(fill="x", pady=(0, 8))
+        PillBtn(row, "◀ Super Translation (F10)", back_to_menu, "navy").pack(side="left", padx=(0, 6))
+        self.live_btn = PillBtn(row, tr("live_off_btn") if self.live else tr("live_on_btn"), self.toggle_live, "green")
+        self.live_btn.pack(side="left", padx=(0, 6))
+        PillBtn(row, "📸 " + tr("menu_snap"), self.on_snapshot, "orange").pack(side="left", padx=(0, 6))
+        PillBtn(row, "✖", self.quit, "red", width=4).pack(side="right")
+
+        nb = self.nb = ttk.Notebook(frame)
+        nb.pack(fill="both", expand=True)
+        page1, page2 = ttk.Frame(nb, padding=10), ttk.Frame(nb, padding=10)
+        nb.add(page1, text="  🌐 " + tr("menu_live").split("(")[0].strip() + "  ")
+        nb.add(page2, text="  ⚙  " + tr("ui_lang").rstrip(":") + " / " + tr("engine").rstrip(":") + "  ")
+
+        def label(parent, text, bold=False, muted=False, pady=(0, 0)):
             kw = {"font": ("Segoe UI", 11, "bold")} if bold and sys.platform == "win32" else {}
             if muted:
-                kw["foreground"] = "#4a606d"
-            w = ttk.Label(frame, text=text, wraplength=width, justify=justify, **kw)
+                kw["foreground"] = P["fg"] if not dark else "#c9cfe3"
+            w = ttk.Label(parent, text=text, wraplength=width, justify=justify, **kw)
             w.pack(anchor=anchor, pady=pady)
             return w
 
-        top = ttk.Frame(frame)
-        top.pack(fill="x", pady=(0, 8))
-        self.logo_img = None
-        try:
-            from PIL import ImageTk
-            logo = Image.open(LOGO_PNG)
-            logo.thumbnail((200, 64), Image.Resampling.LANCZOS)
-            self.logo_img = ImageTk.PhotoImage(logo)
-            ttk.Label(top, image=self.logo_img).pack(side="right" if rtl else "left")
-            self.icon_img = ImageTk.PhotoImage(app_icon_image(logo.height))   # the program's icon next to it
-            ttk.Label(top, image=self.icon_img).pack(side="right" if rtl else "left", padx=10)
-        except Exception:  # noqa: BLE001 — no logo file: just skip it
-            pass
-        lang_box = ttk.Frame(top)
-        lang_box.pack(side="left" if rtl else "right", anchor="n")
-        ttk.Label(lang_box, text=tr("ui_lang")).pack(anchor=anchor)
+        # ---- tab 1: translation ----
+        label(page1, tr("snap_title"), bold=True)
+        label(page1, tr("snap_hint"), muted=True, pady=(2, 10))
+        label(page1, tr("live_title"), bold=True)
+        label(page1, tr("live_hint"), muted=True, pady=(2, 10))
+        label(page1, tr("target_lang"), bold=True)
         self.ui_langs = ui_languages()
-        self.ui_lang_var = tk.StringVar()
-        ui_combo = ttk.Combobox(lang_box, textvariable=self.ui_lang_var, state="readonly", width=20,
-                                values=[name for _, name in self.ui_langs])
         codes = [code for code, _ in self.ui_langs]
-        ui_combo.current(codes.index(self.ui_lang) if self.ui_lang in codes else 0)
-        ui_combo.bind("<<ComboboxSelected>>", lambda e: self.change_ui_language(codes[ui_combo.current()]))
-        ui_combo.pack(anchor=anchor)
-
-        ttk.Button(frame, text="◀ Super Translation Panacea (F10)", command=back_to_menu).pack(anchor=anchor, pady=(0, 8))
-        self.banner_img = None
-        try:
-            from PIL import ImageTk
-            self.banner_img = ImageTk.PhotoImage(Image.open(resource_path("st_banner.jpg")))
-            ttk.Label(frame, image=self.banner_img).pack(anchor=anchor, pady=(0, 6))
-        except Exception:  # noqa: BLE001 — no banner file: just skip it
-            pass
-        title_font = ("Segoe UI", 24, "bold") if sys.platform == "win32" else ("DejaVu Sans", 22, "bold")
-        ttk.Label(frame, text=APP_NAME, font=title_font, foreground="#1a5fd6").pack(anchor=anchor, pady=(0, 10))
-        label(tr("snap_title"), bold=True)
-        label(tr("snap_hint"), muted=True, pady=(2, 10))
-        label(tr("live_title"), bold=True)
-        label(tr("live_hint"), muted=True, pady=(2, 6))
-        self.live_btn = ttk.Button(frame, command=self.toggle_live,
-                                   text=tr("live_off_btn") if self.live else tr("live_on_btn"))
-        self.live_btn.pack(anchor=anchor, pady=(0, 12))
-
-        label(tr("target_lang"), bold=True)
         self.target_var = tk.StringVar()
-        target_combo = ttk.Combobox(frame, textvariable=self.target_var, state="readonly", width=42,
+        target_combo = ttk.Combobox(page1, textvariable=self.target_var, state="readonly", width=42,
                                     values=[name for _, name in self.ui_langs])
         if self.target in codes:
             target_combo.current(codes.index(self.target))
         else:
             target_combo.set(self.target)
-        target_combo.bind("<<ComboboxSelected>>",
-                          lambda e: self.choose_target(codes[target_combo.current()]))
-        target_combo.pack(anchor=anchor, pady=(2, 12))
+        target_combo.bind("<<ComboboxSelected>>", lambda e: self.choose_target(codes[target_combo.current()]))
+        target_combo.pack(anchor=anchor, pady=(2, 10))
         self.target_combo = target_combo
+        self.status = tk.StringVar(value=tr("loading"))
+        label(page1, "").config(textvariable=self.status)
 
-        label(tr("engine"), bold=True)
-        engine_combo = ttk.Combobox(frame, state="readonly", width=48,
+        # ---- tab 2: settings (gear) ----
+        label(page2, tr("ui_lang"), bold=True)
+        self.ui_lang_var = tk.StringVar()
+        ui_combo = ttk.Combobox(page2, textvariable=self.ui_lang_var, state="readonly", width=42,
+                                values=[name for _, name in self.ui_langs])
+        ui_combo.current(codes.index(self.ui_lang) if self.ui_lang in codes else 0)
+        ui_combo.bind("<<ComboboxSelected>>", lambda e: self.change_ui_language(codes[ui_combo.current()]))
+        ui_combo.pack(anchor=anchor, pady=(2, 10))
+
+        label(page2, "🎨 " + {"ru": "Оформление", "uk": "Оформлення", "es": "Apariencia", "de": "Darstellung", "fr": "Apparence"}.get(self.ui_lang, "Appearance"), bold=True)
+        style_combo = ttk.Combobox(page2, state="readonly", width=42, values=[v["name"] for v in theme.STYLES.values()])
+        style_combo.current(list(theme.STYLES).index(style))
+        style_combo.bind("<<ComboboxSelected>>", lambda e: self.set_look(style=list(theme.STYLES)[style_combo.current()]))
+        style_combo.pack(anchor=anchor, pady=(2, 4))
+        dark_var = tk.BooleanVar(value=dark)
+        ttk.Checkbutton(page2, text={"ru": "Тёмный режим", "uk": "Темний режим", "es": "Modo oscuro", "de": "Dunkler Modus", "fr": "Mode sombre"}.get(self.ui_lang, "Dark mode"),
+                        variable=dark_var, command=lambda: self.set_look(dark=dark_var.get())).pack(anchor=anchor, pady=(0, 10))
+
+        label(page2, tr("engine"), bold=True)
+        engine_combo = ttk.Combobox(page2, state="readonly", width=48,
                                     values=[tr("engine_auto"), tr("engine_offline"), tr("engine_online")])
         engine_combo.current(ENGINES.index(self.engine))
         engine_combo.bind("<<ComboboxSelected>>", lambda e: self.choose_engine(ENGINES[engine_combo.current()]))
         engine_combo.pack(anchor=anchor, pady=(2, 2))
         ready = offline_installed()
         self.offline_info = tk.StringVar(value=tr("offline_ready") if ready else tr("offline_missing"))
-        label("", muted=True, pady=(0, 4)).config(textvariable=self.offline_info)
-        self.offline_btn = ttk.Button(frame, text=tr("offline_download"), command=self.download_offline)
+        label(page2, "", muted=True, pady=(0, 4)).config(textvariable=self.offline_info)
+        self.offline_btn = ttk.Button(page2, text=tr("offline_download"), command=self.download_offline, style="Green.TButton")
         if not ready:
-            self.offline_btn.pack(anchor=anchor, pady=(0, 12))
+            self.offline_btn.pack(anchor=anchor, pady=(0, 10))
             if self.offline_busy:
                 self.offline_btn.state(["disabled"])
 
-        label(tr("ocr_lang"))
+        label(page2, tr("ocr_lang"))
         self.ocr_list = tk.StringVar(value="…")      # all alphabets are read at once
-        label("").config(textvariable=self.ocr_list)
-        label(tr("ocr_hint"), muted=True, pady=(0, 12))
-
+        label(page2, "").config(textvariable=self.ocr_list)
+        label(page2, tr("ocr_hint"), muted=True, pady=(0, 10))
         self.autostart_var = tk.BooleanVar(value=autostart_enabled())
-        ttk.Checkbutton(frame, text=tr("autostart"), variable=self.autostart_var,
-                        command=self._on_autostart).pack(anchor=anchor)
+        ttk.Checkbutton(page2, text=tr("autostart"), variable=self.autostart_var, command=self._on_autostart).pack(anchor=anchor)
         if self.tray is not None or self._tray_possible():
-            label(tr("tray_hint"), muted=True, pady=(2, 10))
-
-        self.status = tk.StringVar(value=tr("loading"))
-        label("").config(textvariable=self.status)
+            label(page2, tr("tray_hint"), muted=True, pady=(2, 6))
+        nb.select(tab)
         self._fill_ocr_languages()
 
     def ask_native_language(self):
@@ -3576,7 +3755,7 @@ class App:
         save_config(self.config)
         set_ui_language(code)
         self.set_target(self._wanted_target())   # follows the interface unless chosen separately
-        self._build()
+        self._build(tab=1)
         self._update_tray_menu()
 
     # ---- language of the translation ----

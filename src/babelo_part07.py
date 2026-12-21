@@ -694,6 +694,26 @@ def run_subtitle_module():
             sc.OFFLINE.available()                                     # без главной программы не падает
             assert "F8" not in launcher.HOTKEYS and "F9" not in launcher.HOTKEYS
             lines.append("OK ScreenTranslator: module, languages %d, render" % len(sc.ui_languages()))
+            from sv import theme as svtheme
+            rt = tk.Tk()
+            rt.withdraw()
+            n_looks = 0
+            for stl in svtheme.STYLES:                                 # Subtitle Voice и ScreenTranslator: все стили в обоих режимах
+                for dk in (False, True):
+                    svtheme.apply(rt, stl, dk)
+                    b_ = sc.PillBtn(rt, "Тест", lambda: None, "green")
+                    b_.config(text="Тест 2")
+                    b_.destroy()
+                    n_looks += 1
+            old_t, old_d = CFG.get("theme"), CFG.get("dark")
+            for key in THEMES:                                         # Video Translation: все темы в обоих режимах
+                for dk in (False, True):
+                    CFG["theme"], CFG["dark"] = key, dk
+                    apply_theme(rt)
+                    n_looks += 1
+            CFG["theme"], CFG["dark"] = old_t, old_d
+            rt.destroy()
+            lines.append("OK looks: %d style/mode combinations (Subtitle Voice, ScreenTranslator, Video Translation)" % n_looks)
             import types
             from sv import talk
             r2 = tk.Tk()
@@ -706,6 +726,9 @@ def run_subtitle_module():
             tw.set_result("привет", "hello", 0)
             tw.apply_look(2, False)
             tw.apply_look(0, True)
+            for _i in range(len(talk.STYLES)):      # Talking Translator: все оформления в обоих режимах
+                tw.apply_look(_i, False); tw.apply_look(_i, True)
+            tw.apply_look(0, False)
             tw.swap()
             tw.add_hist("привет", "hello", "ru", "en")
             pw = tw.pill_window("test", [("a", lambda: None, None), ("b", lambda: None, "#d62839")])
