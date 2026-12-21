@@ -1476,8 +1476,19 @@ class App:
             cur.close()                                           # повторное нажатие клавиши закрывает меню
             return
         launcher.show(self.root, {"video": self.launcher_video, "subs": self.open_subtitle_voice, "settings": self.menu.toggle,
-                       "restart": self.restart_program, "quit": self.full_close, "update": self.update_program},
+                       "restart": self.restart_program, "quit": self.full_close, "update": self.update_program, "talk": self.open_talk},
                       CFG.get("menu_key", "F10"), self.set_menu_key)
+
+    def open_talk(self):
+        """Talking Translator: окно «говорите — переводится и озвучивается» на общей базе (распознавание, перевод, голоса)."""
+        import types
+        from sv import talk
+        api = types.SimpleNamespace(
+            cfg=CFG, langs=LANGS, save=save_settings, ui=self.ui, log=log, com_init=com_init, to16k=to16k, new_tts=Tts,
+            transcribe=lambda audio, lang: HUB.transcribe(audio, lang),
+            translate=lambda text, s, d: text if s == d else HUB.translate_plain(text, s, d),
+            back=self.show_launcher)
+        talk.show(self.root, api)
 
     def launcher_video(self):
         """Карточка «Video Translation» в меню 4 направлений: открывает меню этого направления (Начать перевод / Стоп / настройки)."""

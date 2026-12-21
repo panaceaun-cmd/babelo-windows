@@ -7,7 +7,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageEnhance, ImageFont, ImageTk
 
 CARDS = [
-    {"key": "talk", "title": "Talking translator", "sub": "Голосовой перевод", "img": "card_tt.jpg", "ready": False},
+    {"key": "talk", "title": "Talking translator", "sub": "Голосовой перевод", "img": "card_tt.jpg", "ready": True},
     {"key": "video", "title": "Video Translation", "sub": "Перевод видео", "img": "card_vt.jpg", "ready": True},
     {"key": "subs", "title": "Subtitle Voice", "sub": "Перевод субтитров", "img": "card_sv.jpg", "ready": True},
     {"key": "screen", "title": "ScreenTranslator", "sub": "Перевод экрана и фото", "img": "card_st.jpg", "ready": False},

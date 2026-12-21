@@ -661,12 +661,35 @@ def run_subtitle_module():
             L = launcher.show(r, acts, "F10", lambda n: None)
             r.update()
             assert len(L.btns) == 4 and L.alive()
-            L.pick("talk")
+            L.pick("screen")
             assert L.alive()                                           # «скоро» — окно остаётся
             L.close()
             assert not L.alive()
             r.destroy()
             lines.append("OK launcher: 4 banners")
+            import types
+            from sv import talk
+            r2 = tk.Tk()
+            r2.withdraw()
+            fake = types.SimpleNamespace(cfg={}, langs=LANGS, save=lambda: None, ui=lambda f, *a: f(*a), log=lambda m: None,
+                                         com_init=lambda: None, to16k=to16k, new_tts=lambda: None, back=lambda: None,
+                                         transcribe=lambda a_, l: ("привет", "ru"), translate=lambda x, s, d: "hello")
+            tw = talk.TalkWindow(r2, fake)
+            r2.update()
+            tw.set_result("привет", "hello", 0)
+            tw.apply_look(2, False)
+            tw.apply_look(0, True)
+            tw.swap()
+            tw.add_hist("привет", "hello", "ru", "en")
+            r2.update()
+            assert tw.last["tr"] == "hello" and tw.cfg["hist"] and tw.mic.winfo_exists()
+            lec = talk.Lecture(tw)
+            r2.update()
+            assert lec.alive()
+            lec.close()
+            tw.close()
+            r2.destroy()
+            lines.append("OK Talking Translator: window, styles, lecture")
             have = voices._sherpa_keys()
             lines.append("OK shared voices list: %s" % (len(have) if have else "not received (offline fallback)"))
             for lg in ("ru", "es", "de", "fr", "it", "uk"):
