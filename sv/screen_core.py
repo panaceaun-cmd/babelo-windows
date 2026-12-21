@@ -3939,7 +3939,19 @@ class App:
         self.status.set(tr("ready"))
 
     # ---- events from other threads ----
+    def _check_toggle_flag(self):
+        """F10 of the main program: show the window of ScreenTranslator, F10 once more — hide it (like the other directions)."""
+        flag = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "Babelo" / "st_toggle.flag"
+        with contextlib.suppress(Exception):
+            if flag.exists():
+                flag.unlink()
+                if str(self.root.state()) in ("withdrawn", "iconic"):
+                    self.show_window()
+                else:
+                    self.root.withdraw()
+
     def _poll(self):
+        self._check_toggle_flag()
         with contextlib.suppress(queue.Empty):
             while True:
                 kind, payload = self.events.get_nowait()

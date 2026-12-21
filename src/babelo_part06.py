@@ -1450,6 +1450,8 @@ class App:
             self.open_talk()                                      # Talking Translator слушает/переводит: его окно на передний план
         elif self.sv_active():
             self.sv_show()                                        # Subtitle Voice озвучивает: его окно с кнопкой «Пауза и меню»
+        elif self.screen_active():
+            self.screen_toggle()                                  # ScreenTranslator запущен: F10 показывает его меню, ещё раз F10 — прячет
         else:
             self.show_launcher()                                  # ничего не происходит: меню Super Translation (4 направления)
 
@@ -1532,6 +1534,18 @@ class App:
         env["SUPERTR_VERSION"] = "сборка %d" % APP_BUILD
         subprocess.Popen(cmd + ["--subtitle"], env=env, close_fds=True, creationflags=0x08000000 if os.name == "nt" else 0)
         self.set_status("Открываю Subtitle Voice…")
+
+    def screen_active(self):
+        p = getattr(self, "screen_proc", None)
+        return p is not None and p.poll() is None
+
+    def screen_toggle(self):
+        """Просит окно ScreenTranslator показаться / спрятаться (оно проверяет этот файл каждые 0,3 с)."""
+        try:
+            with open(os.path.join(DATA, "st_toggle.flag"), "w") as f:
+                f.write("1")
+        except Exception as e:
+            log("ScreenTranslator: %s" % e)
 
     def open_screen(self):
         """ScreenTranslator (перевод экрана F8/F9): отдельный процесс той же программы на общей базе. Уже запущен — повторно не открывается."""
