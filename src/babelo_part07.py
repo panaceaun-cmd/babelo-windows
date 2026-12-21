@@ -600,7 +600,7 @@ def migrate_exe_name():
         return False
     exe = os.path.abspath(sys.executable)
     base = os.path.basename(exe)
-    if base.lower() != "babelo.exe" or any(a in sys.argv for a in ("--subtitle", "--no-migrate", "--neural-worker")):
+    if base.lower() != "babelo.exe" or any(a in sys.argv for a in ("--subtitle", "--no-migrate", "--neural-worker", "--screen", "--screen-offline-worker")):
         return False
     new = os.path.join(os.path.dirname(exe), NEW_EXE)
     args = " ".join('"%s"' % a if " " in a else a for a in sys.argv[1:])
@@ -669,16 +669,28 @@ def run_subtitle_module():
             from sv import launcher, voices
             r = tk.Tk()
             r.withdraw()
-            acts = {"video": lambda: None, "subs": lambda: None}
+            acts = {"video": lambda: None, "subs": lambda: None, "talk": lambda: None, "screen": lambda: None}
             L = launcher.show(r, acts, "F10", lambda n: None)
             r.update()
             assert len(L.btns) == 4 and L.alive()
-            L.pick("screen")
-            assert L.alive()                                           # «скоро» — окно остаётся
-            L.close()
+            L.pick("screen")                                           # ScreenTranslator готов: действие запускается, окно меню закрывается
+            assert not L.alive()
             assert not L.alive()
             r.destroy()
             lines.append("OK launcher: 4 banners")
+            from PIL import Image as _I, ImageDraw as _D
+            from sv import screen_core as sc
+            sc.set_ui_language("ru")
+            assert sc.tr("live_on_btn") and sc.tr("app_title")
+            assert sc.protect_names("Open YouTube settings") == ("Open {0} settings", ["YouTube"])
+            _img = _I.new("RGB", (400, 160), "white")
+            _D.Draw(_img).text((20, 50), "Hello world", fill="black")
+            _bl = sc.Block([sc.Line("Hello world", 20, 50, 200, 85, words=[("Hello", 20, 50, 100, 85), ("world", 110, 50, 200, 85)])])
+            _out = sc.render_translation(_img, [_bl], ["Привет мир"], writer=sc.Writer("ru"))
+            assert _out.size == _img.size
+            assert len(sc.ui_languages()) >= 45, "языки ScreenTranslator не найдены"
+            assert sc.app_icon_image(32).size == (32, 32)
+            lines.append("OK ScreenTranslator: module, languages %d, render" % len(sc.ui_languages()))
             import types
             from sv import talk
             r2 = tk.Tk()
@@ -745,7 +757,20 @@ def run_subtitle_module():
     svapp.main()
 
 
+def run_screen_module():
+    """ScreenTranslator (4-е направление): отдельный процесс, код в sv/screen_core.py."""
+    from sv import screen_core
+    screen_core.main()
+
+
 def main():
+    if "--screen" in sys.argv or "--screen-offline-worker" in sys.argv:
+        try:
+            run_screen_module()
+        except Exception:
+            log(traceback.format_exc())
+            raise
+        return
     if "--subtitle" in sys.argv:                                       # модуль Subtitle Voice (отдельный процесс)
         try:
             run_subtitle_module()

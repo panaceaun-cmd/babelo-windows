@@ -1478,7 +1478,7 @@ class App:
             cur.close()                                           # повторное нажатие клавиши закрывает меню
             return
         launcher.show(self.root, {"video": self.launcher_video, "subs": self.open_subtitle_voice, "settings": self.menu.toggle,
-                       "restart": self.restart_program, "quit": self.full_close, "update": self.update_program, "talk": self.open_talk},
+                       "restart": self.restart_program, "quit": self.full_close, "update": self.update_program, "talk": self.open_talk, "screen": self.open_screen},
                       CFG.get("menu_key", "F10"), self.set_menu_key)
 
     def talk_active(self):
@@ -1532,6 +1532,19 @@ class App:
         env["SUPERTR_VERSION"] = "сборка %d" % APP_BUILD
         subprocess.Popen(cmd + ["--subtitle"], env=env, close_fds=True, creationflags=0x08000000 if os.name == "nt" else 0)
         self.set_status("Открываю Subtitle Voice…")
+
+    def open_screen(self):
+        """ScreenTranslator (перевод экрана F8/F9): отдельный процесс той же программы на общей базе. Уже запущен — повторно не открывается."""
+        import subprocess
+        p = getattr(self, "screen_proc", None)
+        if p is not None and p.poll() is None:
+            self.set_status("ScreenTranslator уже работает: F8 — живой перевод, F9 — снимок экрана")
+            return
+        cmd = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, os.path.abspath(sys.argv[0])]
+        env = dict(os.environ)
+        env["BABELO_OVERLAY"] = "1"
+        self.screen_proc = subprocess.Popen(cmd + ["--screen"], env=env, close_fds=True, creationflags=0x08000000 if os.name == "nt" else 0)
+        self.set_status("Открываю ScreenTranslator… (F8 — живой перевод, F9 — снимок экрана)")
 
     def pause_external(self):
         """Видео в обычном браузере на паузу: через расширение (точно) и через Windows (без расширения)."""

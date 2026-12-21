@@ -31,3 +31,7 @@ winrt-Windows.Graphics.Imaging
 winrt-Windows.Media.Ocr
 winrt-Windows.Storage.Streams
 pyinstaller
+pynput
+arabic-reshaper
+python-bidi==0.4.2
+py3langid
