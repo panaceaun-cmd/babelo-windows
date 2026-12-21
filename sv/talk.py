@@ -8,6 +8,13 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 import numpy as np
+import tkinter.font as tkfont
+
+try:
+    from sv import talk_gfx as gfx                              # объёмные кнопки и значки (Pillow)
+    from PIL import ImageTk
+except Exception:
+    gfx = None
 
 STYLES = [  # название, основной, светлый, тёмный оттенок
     ("Зелёный неон (как на баннере)", "#00c853", "#76ff03", "#00793a"),
@@ -97,18 +104,46 @@ class TalkWindow:
         return dict(bg="#ffffff", card=_mix("#ffffff", main, 0.08), text="#101614", sub="#5a6761",
                     main=main, light=light, deep=deep, panel=deep, neutral="#455a64")
 
+    def keep(self, im):
+        ph = ImageTk.PhotoImage(im, master=self.win)
+        self._imgs.append(ph)
+        return ph
+
     def btn(self, parent, text, color, cmd, **kw):
+        """Глянцевая кнопка-«таблетка» (объёмная, как на Android); без Pillow — обычная плоская."""
         P = self.P
         col = {"main": P["main"], "deep": P["deep"], "neutral": P["neutral"], "red": "#c62828", "orange": "#ef6c00"}.get(color, color)
-        return tk.Button(parent, text=text, command=cmd, bg=col, fg="#ffffff", activebackground=P["light"], activeforeground="#000000",
-                         bd=0, padx=kw.pop("padx", 12), pady=kw.pop("pady", 5), font=kw.pop("font", ("Segoe UI", 10, "bold")),
-                         cursor="hand2", relief="flat", **kw)
+        font = kw.pop("font", ("Segoe UI", 10, "bold"))
+        padx, pady = kw.pop("padx", 12), kw.pop("pady", 5)
+        if gfx is None or not str(col).startswith("#"):
+            return tk.Button(parent, text=text, command=cmd, bg=col, fg="#ffffff", activebackground=P["light"], activeforeground="#000000",
+                             bd=0, padx=padx, pady=pady, font=font, cursor="hand2", relief="flat", **kw)
+        f = tkfont.Font(family=font[0], size=font[1], weight="bold")
+        w = max(f.measure(text) + 2 * padx + 24, kw.pop("minw", 0)); h = f.metrics("linespace") + 2 * pady + 10
+        n, hv = self.keep(gfx.pill(w, h, col)), self.keep(gfx.pill(w, h, col, True))
+        b = tk.Button(parent, text=text, image=n, compound="center", command=cmd, fg="#ffffff", activeforeground="#ffffff",
+                      bg=parent.cget("bg"), activebackground=parent.cget("bg"), bd=0, highlightthickness=0, relief="flat",
+                      font=font, cursor="hand2", **kw)
+        b.bind("<Enter>", lambda e: b.config(image=hv)); b.bind("<Leave>", lambda e: b.config(image=n))
+        return b
+
+    def icon(self, parent, glyph, base, cmd, d=42):
+        """Круглая глянцевая кнопка с цветным значком."""
+        if gfx is None:
+            return tk.Button(parent, text=glyph, command=cmd, bg=self.P["bg"], fg=self.P["main"], bd=0, font=("Segoe UI Emoji", 15),
+                             cursor="hand2", activebackground=self.P["bg"])
+        n, hv = self.keep(gfx.circle(d, base, glyph, ring=self.P["light"])), self.keep(gfx.circle(d, gfx.mix(base, "#ffffff", 0.2), glyph, ring="#ffffff", glow=self.P["main"]))
+        b = tk.Button(parent, image=n, command=cmd, bg=parent.cget("bg"), activebackground=parent.cget("bg"), bd=0, highlightthickness=0,
+                      relief="flat", cursor="hand2")
+        b.bind("<Enter>", lambda e: b.config(image=hv)); b.bind("<Leave>", lambda e: b.config(image=n))
+        return b
 
     # ------------------------------------------------------------ интерфейс
     def build(self):
         for w in self.win.winfo_children():
             w.destroy()
         self.P = P = self.pal()
+        self._imgs = []
         self.win.configure(bg=P["bg"])
         st = ttk.Style(self.win)
         try:
@@ -123,11 +158,9 @@ class TalkWindow:
         # верхняя полоса: общие кнопки
         tools = tk.Frame(self.win, bg=P["bg"]); tools.pack(fill="x", padx=8, pady=(6, 0))
         self.btn(tools, "◀ Назад", "neutral", self.back, pady=3).pack(side="left", padx=4)
-        for txt, cmd in (("★", self.fav), ("🔊", self.say_last), ("⧉", self.copy_last), ("🕘", self.history), ("🎓", self.open_lecture)):
-            tk.Button(tools, text=txt, command=cmd, bg=P["bg"], fg=P["main"], bd=0, font=("Segoe UI Emoji", 15), cursor="hand2",
-                      activebackground=P["bg"]).pack(side="left", padx=3)
-        tk.Button(tools, text="⚙", command=self.menu, bg=P["bg"], fg=P["sub"], bd=0, font=("Segoe UI Symbol", 18, "bold"), cursor="hand2",
-                  activebackground=P["bg"]).pack(side="right", padx=4)
+        for glyph, cmd in (("⭐", self.fav), ("🔊", self.say_last), ("📋", self.copy_last), ("🕘", self.history), ("🎓", self.open_lecture)):
+            self.icon(tools, glyph, P["deep"], cmd).pack(side="left", padx=3)
+        self.icon(tools, "⚙️", P["neutral"], self.menu).pack(side="right", padx=4)
         self.btn(tools, "✕ Очистить", "neutral", self.clear, pady=3).pack(side="right", padx=4)
 
         # две половины экрана: слева и справа — собеседники сидят за одним экраном
@@ -187,6 +220,18 @@ class TalkWindow:
         self.cb[1].set(self.cb[1]["values"][self.codes.index(self.dst)])
         self.lang_changed()
 
+    def mic_images(self, side):
+        key = ("mic", side)
+        if key not in self.__dict__.setdefault("_mic_cache", {}) or self._mic_cache[key][0] is not self.P:
+            base = self.P["deep"]
+            if gfx is not None:
+                a = self.keep(gfx.circle(104, base, "🎙", ring=self.P["main"]))
+                b = self.keep(gfx.circle(104, gfx.mix(base, "#ffffff", 0.12), "⏹️", ring=self.P["light"], glow=self.P["light"]))
+            else:
+                a = b = None
+            self._mic_cache[key] = (self.P, a, b)
+        return self._mic_cache[key][1:]
+
     def draw_mic(self):
         P = self.P
         for side in (0, 1):
@@ -198,10 +243,14 @@ class TalkWindow:
                 return
             c.delete("all")
             act = self.busy and self.active == side
-            c.create_oval(8, 8, 96, 96, fill=P["deep"] if side == 0 else P["card"], outline=P["light"] if act else P["main"], width=3)
+            idle, on = self.mic_images(side)
+            if idle is not None:
+                c.create_image(52, 52, image=on if act else idle)
+            else:
+                c.create_oval(8, 8, 96, 96, fill=P["deep"], outline=P["light"] if act else P["main"], width=3)
+                c.create_text(52, 52, text="⏹" if act else "🎙", font=("Segoe UI Emoji", 28), fill="#ffffff")
             if act:
-                c.create_arc(4, 4, 100, 100, start=90, extent=-(40 + 300 * min(1.0, self.level * 6)), style="arc", outline=P["light"], width=5)
-            c.create_text(52, 52, text="⏹" if act else "🎙", font=("Segoe UI Emoji", 28), fill="#ffffff" if side == 0 else P["text"])
+                c.create_arc(3, 3, 101, 101, start=90, extent=-(40 + 300 * min(1.0, self.level * 6)), style="arc", outline=P["light"], width=5)
 
     # ------------------------------------------------------------ распознавание и перевод
     def say(self, s):
@@ -369,19 +418,20 @@ class TalkWindow:
     # ------------------------------------------------------------ меню ⋮
     COLS = ["#1fa463", "#2b6cff", "#f07814", "#7a4fe0", "#14288c"]
 
-    def pill_window(self, title, entries, width=380):
-        """Меню из крупных цветных кнопок — в стиле меню Video Translation."""
+    def pill_window(self, title, entries, width=0):
+        """Меню из крупных объёмных кнопок — в стиле меню Video Translation; окно подгоняется под самый длинный текст."""
         P = self.P
         w = tk.Toplevel(self.win); w.title(title); w.configure(bg=P["bg"]); w.transient(self.win)
-        tk.Label(w, text=title, bg=P["bg"], fg=P["main"], font=("Segoe UI", 13, "bold")).pack(pady=(12, 4))
+        f = tkfont.Font(family="Segoe UI", size=12, weight="bold")
+        bw = max([f.measure(e[0]) for e in entries] + [f.measure(title)]) + 90
+        tk.Label(w, text=title, bg=P["bg"], fg=P["light"], font=("Segoe UI", 14, "bold")).pack(pady=(14, 6))
         for i, (label, cmd, color) in enumerate(entries):
             col = color or self.COLS[i % len(self.COLS)]
-            b = tk.Button(w, text=label, bg=col, fg="#ffffff", activebackground=_mix(col, "#ffffff", 0.25), activeforeground="#ffffff",
-                          bd=0, relief="flat", font=("Segoe UI", 11, "bold"), cursor="hand2", pady=8,
-                          command=lambda c=cmd: (w.destroy(), c()))
-            b.pack(fill="x", padx=18, pady=4)
+            b = self.btn(w, label, col, (lambda c=cmd: (w.destroy(), c())), font=("Segoe UI", 12, "bold"), pady=9, minw=bw)
+            b.pack(pady=3)
         w.update_idletasks()
-        w.geometry("%dx%d+%d+%d" % (width, w.winfo_reqheight() + 12, self.win.winfo_rootx() + 80, self.win.winfo_rooty() + 60))
+        W, H = max(width, bw + 60), w.winfo_reqheight() + 16
+        w.geometry("%dx%d+%d+%d" % (W, H, max(0, self.win.winfo_rootx() + 60), max(0, self.win.winfo_rooty() + 40)))
         return w
 
     def menu(self):
