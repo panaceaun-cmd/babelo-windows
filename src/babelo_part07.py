@@ -390,7 +390,7 @@
 
     def install_local(self, path=None):
         if self.engine is not None or self.filesess is not None:
-            self.set_status("Сначала выключите перевод (Esc или кнопка «Выключить перевод»), потом обновляйте.")
+            self.set_status("Сначала выключите перевод (Esc или кнопка «■ Стоп»), потом обновляйте.")
             return
         path = path or (self.pending_local[1] if self.pending_local else None)
         if not path:
@@ -508,7 +508,7 @@
             self.set_status("Обновление работает только в собранной программе (Super Translation Panacea.exe).")
             return
         if self.engine is not None:
-            self.set_status("Сначала выключите перевод (Esc или кнопка «Выключить перевод»), потом обновляйте.")
+            self.set_status("Сначала выключите перевод (Esc или кнопка «■ Стоп»), потом обновляйте.")
             return
         if not self.pending_update:
             self.check_updates(False)
