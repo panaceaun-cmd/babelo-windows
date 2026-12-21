@@ -122,11 +122,11 @@ class TalkWindow:
 
         # верхняя полоса: общие кнопки
         tools = tk.Frame(self.win, bg=P["bg"]); tools.pack(fill="x", padx=8, pady=(6, 0))
-        self.btn(tools, "◀ В меню", "neutral", self.back, pady=3).pack(side="left", padx=4)
+        self.btn(tools, "◀ Назад", "neutral", self.back, pady=3).pack(side="left", padx=4)
         for txt, cmd in (("★", self.fav), ("🔊", self.say_last), ("⧉", self.copy_last), ("🕘", self.history), ("🎓", self.open_lecture)):
             tk.Button(tools, text=txt, command=cmd, bg=P["bg"], fg=P["main"], bd=0, font=("Segoe UI Emoji", 15), cursor="hand2",
                       activebackground=P["bg"]).pack(side="left", padx=3)
-        tk.Button(tools, text="⋮", command=self.menu, bg=P["bg"], fg=P["sub"], bd=0, font=("Segoe UI", 18, "bold"), cursor="hand2",
+        tk.Button(tools, text="⚙", command=self.menu, bg=P["bg"], fg=P["sub"], bd=0, font=("Segoe UI Symbol", 18, "bold"), cursor="hand2",
                   activebackground=P["bg"]).pack(side="right", padx=4)
         self.btn(tools, "✕ Очистить", "neutral", self.clear, pady=3).pack(side="right", padx=4)
 
@@ -367,15 +367,32 @@ class TalkWindow:
         self.btn(w, "Открыть выбранное", "main", pick).pack(pady=(0, 8))
 
     # ------------------------------------------------------------ меню ⋮
+    COLS = ["#1fa463", "#2b6cff", "#f07814", "#7a4fe0", "#14288c"]
+
+    def pill_window(self, title, entries, width=380):
+        """Меню из крупных цветных кнопок — в стиле меню Video Translation."""
+        P = self.P
+        w = tk.Toplevel(self.win); w.title(title); w.configure(bg=P["bg"]); w.transient(self.win)
+        tk.Label(w, text=title, bg=P["bg"], fg=P["main"], font=("Segoe UI", 13, "bold")).pack(pady=(12, 4))
+        for i, (label, cmd, color) in enumerate(entries):
+            col = color or self.COLS[i % len(self.COLS)]
+            b = tk.Button(w, text=label, bg=col, fg="#ffffff", activebackground=_mix(col, "#ffffff", 0.25), activeforeground="#ffffff",
+                          bd=0, relief="flat", font=("Segoe UI", 11, "bold"), cursor="hand2", pady=8,
+                          command=lambda c=cmd: (w.destroy(), c()))
+            b.pack(fill="x", padx=18, pady=4)
+        w.update_idletasks()
+        w.geometry("%dx%d+%d+%d" % (width, w.winfo_reqheight() + 12, self.win.winfo_rootx() + 80, self.win.winfo_rooty() + 60))
+        return w
+
     def menu(self):
-        m = tk.Menu(self.win, tearoff=0)
-        m.add_command(label="🎓 Непрерывный перевод (лекция)", command=self.open_lecture)
-        m.add_command(label="★ Избранное", command=lambda: self.history(True))
-        m.add_command(label="🕘 История", command=self.history)
-        m.add_separator()
-        m.add_command(label="🎨 Оформление…", command=self.appearance)
-        m.add_command(label="♻ Сбросить настройки по умолчанию", command=self.reset_all)
-        m.tk_popup(self.win.winfo_pointerx(), self.win.winfo_pointery())
+        self.pill_window("⚙ Настройки Talking Translator", [
+            ("◀ Назад в меню 4 программ", self.back, "#14288c"),
+            ("🎓 Непрерывный перевод (лекция)", self.open_lecture, None),
+            ("★ Избранное", lambda: self.history(True), None),
+            ("🕘 История", self.history, None),
+            ("🎨 Оформление (стиль, тёмный режим)", self.appearance, None),
+            ("🔧 Модели, голос, онлайн/офлайн (общие настройки)", self.api.show_main, None),
+            ("♻ Сбросить настройки по умолчанию", self.reset_all, "#d62839")])
 
     def appearance(self):
         P = self.P
@@ -564,6 +581,15 @@ class Lecture:
         if p:
             with open(p, "w", encoding="utf-8") as f:
                 f.write("ОРИГИНАЛ:\n" + "\n".join(o for o, _ in self.log_lines) + "\n\nПЕРЕВОД:\n" + "\n".join(t for _, t in self.log_lines) + "\n")
+
+
+def active():
+    """Талкинг Транслейтор «работает»: идёт запись/перевод или включена лекция (тогда F10 открывает именно это окно)."""
+    cur = TalkWindow.current
+    try:
+        return bool(cur and cur.win.winfo_exists() and (cur.busy or (cur.lec and cur.lec.alive() and cur.lec.running)))
+    except Exception:
+        return False
 
 
 def show(root, api):

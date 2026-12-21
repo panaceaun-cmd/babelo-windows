@@ -672,7 +672,7 @@ def run_subtitle_module():
             r2 = tk.Tk()
             r2.withdraw()
             fake = types.SimpleNamespace(cfg={}, langs=LANGS, save=lambda: None, ui=lambda f, *a: f(*a), log=lambda m: None,
-                                         com_init=lambda: None, to16k=to16k, new_tts=lambda: None, back=lambda: None,
+                                         com_init=lambda: None, to16k=to16k, new_tts=lambda: None, back=lambda: None, show_main=lambda: None,
                                          transcribe=lambda a_, l: ("привет", "ru"), translate=lambda x, s, d: "hello")
             tw = talk.TalkWindow(r2, fake)
             r2.update()
@@ -681,6 +681,8 @@ def run_subtitle_module():
             tw.apply_look(0, True)
             tw.swap()
             tw.add_hist("привет", "hello", "ru", "en")
+            pw = tw.pill_window("test", [("a", lambda: None, None), ("b", lambda: None, "#d62839")])
+            r2.update(); pw.destroy()
             r2.update()
             assert tw.last["tr"] == "hello" and tw.cfg["hist"] and tw.mic[0].winfo_exists() and tw.big[1].winfo_exists()
             lec = talk.Lecture(tw)

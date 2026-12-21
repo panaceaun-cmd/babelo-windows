@@ -1446,6 +1446,8 @@ class App:
             threading.Thread(target=self.external_flow, daemon=True).start()          # F10 в обычном браузере: перевести это видео
         elif self.engine is not None or self.filesess is not None or self.starting:
             self.menu.toggle()                                    # идёт перевод: меню этого направления (Video Translation)
+        elif self.talk_active():
+            self.open_talk()                                      # Talking Translator слушает/переводит: его окно на передний план
         elif self.sv_active():
             self.sv_show()                                        # Subtitle Voice озвучивает: его окно с кнопкой «Пауза и меню»
         else:
@@ -1479,6 +1481,13 @@ class App:
                        "restart": self.restart_program, "quit": self.full_close, "update": self.update_program, "talk": self.open_talk},
                       CFG.get("menu_key", "F10"), self.set_menu_key)
 
+    def talk_active(self):
+        try:
+            from sv import talk
+            return talk.active()
+        except Exception:
+            return False
+
     def open_talk(self):
         """Talking Translator: окно «говорите — переводится и озвучивается» на общей базе (распознавание, перевод, голоса)."""
         import types
@@ -1487,7 +1496,7 @@ class App:
             cfg=CFG, langs=LANGS, save=save_settings, ui=self.ui, log=log, com_init=com_init, to16k=to16k, new_tts=Tts,
             transcribe=lambda audio, lang: HUB.transcribe(audio, lang),
             translate=lambda text, s, d: text if s == d else HUB.translate_plain(text, s, d),
-            back=self.show_launcher)
+            back=self.show_launcher, show_main=self.show_main)
         talk.show(self.root, api)
 
     def launcher_video(self):
