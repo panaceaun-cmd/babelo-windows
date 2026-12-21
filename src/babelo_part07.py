@@ -682,7 +682,7 @@ def run_subtitle_module():
             tw.swap()
             tw.add_hist("привет", "hello", "ru", "en")
             r2.update()
-            assert tw.last["tr"] == "hello" and tw.cfg["hist"] and tw.mic.winfo_exists()
+            assert tw.last["tr"] == "hello" and tw.cfg["hist"] and tw.mic[0].winfo_exists() and tw.big[1].winfo_exists()
             lec = talk.Lecture(tw)
             r2.update()
             assert lec.alive()

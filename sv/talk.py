@@ -68,13 +68,14 @@ class TalkWindow:
         self.src = self.cfg.get("src", "ru") if self.cfg.get("src") in api.langs else "ru"
         self.dst = self.cfg.get("dst", "en") if self.cfg.get("dst") in api.langs else "en"
         self.busy = False
+        self.active = 0
         self.stop_evt = threading.Event()
         self.last = {"orig": "", "tr": "", "side": 0}
         self.lec = None
         self.win = tk.Toplevel(root)
         self.win.title("Talking Translator")
-        self.win.geometry("470x780+120+40")
-        self.win.minsize(380, 560)
+        self.win.geometry("1000x560+80+60")
+        self.win.minsize(720, 460)
         self.win.protocol("WM_DELETE_WINDOW", self.close)
         self.win.bind("<Escape>", lambda e: self.close())
         self.build()
@@ -117,89 +118,90 @@ class TalkWindow:
         st.configure("T.TCombobox", fieldbackground=P["card"], background=P["card"], foreground=P["text"], arrowcolor=P["text"])
         self.win.option_add("*TCombobox*Listbox.background", P["card"])
         self.win.option_add("*TCombobox*Listbox.foreground", P["text"])
+        names = ["%s (%s)" % (self.api.langs[c][0], c) for c in self.codes]
 
-        # верхняя половина: перевёрнута для собеседника
-        self.top = tk.Canvas(self.win, bg=P["panel"], highlightthickness=0, height=300)
-        self.top.pack(fill="both", expand=True)
-        self.top.bind("<Configure>", lambda e: self.draw_top())
-
-        bottom = tk.Frame(self.win, bg=P["bg"])
-        bottom.pack(fill="both", expand=True)
-        tools = tk.Frame(bottom, bg=P["bg"]); tools.pack(fill="x", padx=8, pady=(6, 0))
-        for txt, cmd in (("★", self.fav), ("🔊", self.say_last), ("⧉", self.copy_last), ("🎓", self.open_lecture)):
-            tk.Button(tools, text=txt, command=cmd, bg=P["bg"], fg=P["main"], bd=0, font=("Segoe UI Emoji", 16), cursor="hand2",
-                      activebackground=P["bg"]).pack(side="left", padx=4)
+        # верхняя полоса: общие кнопки
+        tools = tk.Frame(self.win, bg=P["bg"]); tools.pack(fill="x", padx=8, pady=(6, 0))
+        self.btn(tools, "◀ В меню", "neutral", self.back, pady=3).pack(side="left", padx=4)
+        for txt, cmd in (("★", self.fav), ("🔊", self.say_last), ("⧉", self.copy_last), ("🕘", self.history), ("🎓", self.open_lecture)):
+            tk.Button(tools, text=txt, command=cmd, bg=P["bg"], fg=P["main"], bd=0, font=("Segoe UI Emoji", 15), cursor="hand2",
+                      activebackground=P["bg"]).pack(side="left", padx=3)
         tk.Button(tools, text="⋮", command=self.menu, bg=P["bg"], fg=P["sub"], bd=0, font=("Segoe UI", 18, "bold"), cursor="hand2",
                   activebackground=P["bg"]).pack(side="right", padx=4)
-        tk.Button(tools, text="◀ В меню", command=self.back, bg=P["neutral"], fg="#fff", bd=0, font=("Segoe UI", 9, "bold"),
-                  cursor="hand2", padx=8).pack(side="right", padx=6)
+        self.btn(tools, "✕ Очистить", "neutral", self.clear, pady=3).pack(side="right", padx=4)
 
-        self.txt = tk.Label(bottom, text=self.last["tr"] or "Нажмите микрофон и говорите", bg=P["bg"], fg=P["text"],
-                            font=("Segoe UI", 15), wraplength=420, justify="center")
-        self.txt.pack(fill="both", expand=True, padx=14)
-        self.status = tk.Label(bottom, text="", bg=P["bg"], fg=P["sub"], font=("Segoe UI", 9), wraplength=420)
-        self.status.pack(fill="x")
-
-        bar = tk.Frame(bottom, bg=P["bg"]); bar.pack(pady=6)
-        self.btn(bar, "🕘", P["card"], self.history, font=("Segoe UI Emoji", 14), padx=12).pack(side="left", padx=14)
-        self.mic = tk.Canvas(bar, width=104, height=104, bg=P["bg"], highlightthickness=0, cursor="hand2")
-        self.mic.pack(side="left")
-        self.mic.bind("<Button-1>", lambda e: self.listen(0))
-        self.btn(bar, "✕", P["neutral"], self.clear, font=("Segoe UI", 14, "bold"), padx=14).pack(side="left", padx=14)
+        # две половины экрана: слева и справа — собеседники сидят за одним экраном
+        body = tk.Frame(self.win, bg=P["bg"]); body.pack(fill="both", expand=True, padx=8, pady=8)
+        body.columnconfigure(0, weight=1, uniform="h"); body.columnconfigure(2, weight=1, uniform="h"); body.rowconfigure(0, weight=1)
+        self.big, self.small, self.mic, self.cb = [None, None], [None, None], [None, None], [None, None]
         self.level = 0.0
+        for side, col in ((0, 0), (1, 2)):
+            half = tk.Frame(body, bg=P["panel"] if side == 0 else P["card"], highlightthickness=2, highlightbackground=P["main"])
+            half.grid(row=0, column=col, sticky="nsew")
+            head = P["panel"] if side == 0 else P["card"]
+            half.configure(bg=head)
+            cb = ttk.Combobox(half, values=names, state="readonly", style="T.TCombobox", width=22)
+            cb.set(names[self.codes.index(self.src if side == 0 else self.dst)])
+            cb.pack(pady=(10, 4)); cb.bind("<<ComboboxSelected>>", lambda e: self.lang_changed())
+            self.cb[side] = cb
+            self.small[side] = tk.Label(half, text="", bg=head, fg=P["sub"] if side else _mix(P["panel"], "#ffffff", 0.6), font=("Segoe UI", 11),
+                                        wraplength=300, justify="center")
+            self.small[side].pack(fill="x", padx=12)
+            self.big[side] = tk.Label(half, text="", bg=head, fg="#ffffff" if side == 0 else P["text"], font=("Segoe UI", 17, "bold"),
+                                      wraplength=300, justify="center")
+            self.big[side].pack(fill="both", expand=True, padx=12)
+            m = tk.Canvas(half, width=104, height=104, bg=head, highlightthickness=0, cursor="hand2")
+            m.pack(pady=(4, 6)); m.bind("<Button-1>", lambda e, s=side: self.listen(s))
+            self.mic[side] = m
+            tk.Label(half, text="нажмите и говорите", bg=head, fg=P["sub"], font=("Segoe UI", 8)).pack(pady=(0, 8))
+            half.bind("<Configure>", lambda e, s=side: [self.big[s].config(wraplength=max(160, e.width - 36)), self.small[s].config(wraplength=max(160, e.width - 36))])
+        mid = tk.Frame(body, bg=P["bg"]); mid.grid(row=0, column=1, sticky="ns", padx=4)
+        tk.Button(mid, text="⇄", command=self.swap, bg=P["bg"], fg=P["sub"], bd=0, font=("Segoe UI", 18, "bold"), cursor="hand2",
+                  activebackground=P["bg"]).pack(expand=True)
+        self.status = tk.Label(self.win, text="", bg=P["bg"], fg=P["sub"], font=("Segoe UI", 9), wraplength=900)
+        self.status.pack(fill="x", pady=(0, 6))
+        self.show_last()
         self.draw_mic()
 
-        row = tk.Frame(bottom, bg=P["bg"]); row.pack(fill="x", padx=12, pady=(0, 12))
-        names = ["%s (%s)" % (self.api.langs[c][0], c) for c in self.codes]
-        self.v_src, self.v_dst = tk.StringVar(), tk.StringVar()
-        self.cb_src = ttk.Combobox(row, textvariable=self.v_src, values=names, state="readonly", style="T.TCombobox", width=18)
-        self.cb_dst = ttk.Combobox(row, textvariable=self.v_dst, values=names, state="readonly", style="T.TCombobox", width=18)
-        self.cb_src.set(names[self.codes.index(self.src)]); self.cb_dst.set(names[self.codes.index(self.dst)])
-        self.cb_src.pack(side="left", expand=True, fill="x")
-        tk.Button(row, text="⇄", command=self.swap, bg=P["bg"], fg=P["sub"], bd=0, font=("Segoe UI", 16, "bold"),
-                  cursor="hand2", activebackground=P["bg"]).pack(side="left", padx=6)
-        self.cb_dst.pack(side="left", expand=True, fill="x")
-        self.cb_src.bind("<<ComboboxSelected>>", lambda e: self.lang_changed())
-        self.cb_dst.bind("<<ComboboxSelected>>", lambda e: self.lang_changed())
+    def show_last(self):
+        if not getattr(self, "big", None) or not self.big[0] or not self.big[0].winfo_exists():
+            return
+        sp, ls = self.last["side"], 1 - self.last["side"]
+        for s in (0, 1):
+            self.big[s].config(text=""); self.small[s].config(text="")
+        if self.last["tr"]:
+            self.small[sp].config(text="🗣 " + self.last["orig"])
+            self.big[ls].config(text=self.last["tr"])
+        else:
+            self.big[0].config(text="Говорите — перевод\nпоявится справа"); self.big[1].config(text="Говорите — перевод\nпоявится слева")
 
     def lang_changed(self):
-        self.src = self.codes[self.cb_src.current()]
-        self.dst = self.codes[self.cb_dst.current()]
+        self.src = self.codes[self.cb[0].current()]
+        self.dst = self.codes[self.cb[1].current()]
         self.cfg["src"], self.cfg["dst"] = self.src, self.dst
         self.api.save()
 
     def swap(self):
         self.src, self.dst = self.dst, self.src
-        self.cb_src.set(self.cb_src["values"][self.codes.index(self.src)])
-        self.cb_dst.set(self.cb_dst["values"][self.codes.index(self.dst)])
+        self.cb[0].set(self.cb[0]["values"][self.codes.index(self.src)])
+        self.cb[1].set(self.cb[1]["values"][self.codes.index(self.dst)])
         self.lang_changed()
 
-    def draw_top(self):
-        c, P = self.top, self.P
-        c.delete("all")
-        w, h = max(c.winfo_width(), 200), max(c.winfo_height(), 120)
-        # повернуто на 180°: микрофон «внизу» на экране выглядит для собеседника сверху
-        c.create_text(w / 2, h / 2 - 10, text=self.last["tr"] if self.last["side"] == 0 else self.last["orig"] or "Собеседник…",
-                      angle=180, fill="#ffffff", font=("Segoe UI", 17), width=w - 50, justify="center")
-        cx, cy = w / 2, 52
-        ring = P["light"] if self.busy else "#ffffff"
-        c.create_oval(cx - 32, cy - 32, cx + 32, cy + 32, fill=_mix(P["panel"], "#ffffff", 0.12), outline=ring, width=3, tags="m")
-        c.create_text(cx, cy, text="🎙", angle=180, font=("Segoe UI Emoji", 22), fill="#ffffff", tags="m")
-        c.tag_bind("m", "<Button-1>", lambda e: self.listen(1))
-        c.create_text(w / 2, h - 18, text="для собеседника ⟲", fill=_mix(P["panel"], "#ffffff", 0.5), angle=180, font=("Segoe UI", 8))
-
     def draw_mic(self):
-        c, P = self.mic, self.P
-        try:
-            if not c.winfo_exists():
+        P = self.P
+        for side in (0, 1):
+            try:
+                c = self.mic[side]
+                if not c.winfo_exists():
+                    return
+            except Exception:
                 return
-        except Exception:
-            return
-        c.delete("all")
-        c.create_oval(8, 8, 96, 96, fill=P["card"], outline=P["main"], width=3)
-        if self.busy:
-            c.create_arc(4, 4, 100, 100, start=90, extent=-(40 + 300 * min(1.0, self.level * 6)), style="arc", outline=P["light"], width=5)
-        c.create_text(52, 52, text="⏹" if self.busy else "🎙", font=("Segoe UI Emoji", 28), fill=P["text"])
+            c.delete("all")
+            act = self.busy and self.active == side
+            c.create_oval(8, 8, 96, 96, fill=P["deep"] if side == 0 else P["card"], outline=P["light"] if act else P["main"], width=3)
+            if act:
+                c.create_arc(4, 4, 100, 100, start=90, extent=-(40 + 300 * min(1.0, self.level * 6)), style="arc", outline=P["light"], width=5)
+            c.create_text(52, 52, text="⏹" if act else "🎙", font=("Segoe UI Emoji", 28), fill="#ffffff" if side == 0 else P["text"])
 
     # ------------------------------------------------------------ распознавание и перевод
     def say(self, s):
@@ -207,27 +209,23 @@ class TalkWindow:
 
     def set_result(self, orig, tr, side):
         self.last = {"orig": orig, "tr": tr, "side": side}
-        def upd():
-            if not self.win.winfo_exists():
-                return
-            self.txt.config(text=("%s\n\n→ %s" % (orig, tr)) if side == 0 else tr)
-            self.draw_top()
-        self.api.ui(upd)
+        self.api.ui(lambda: self.win.winfo_exists() and self.show_last())
 
     def listen(self, side):
         if self.busy:
             self.stop_evt.set()                                  # повторное нажатие — закончить запись сейчас
             return
         self.busy = True
+        self.active = side
         self.stop_evt.clear()
-        self.draw_mic(); self.draw_top()
+        self.draw_mic()
         threading.Thread(target=self._listen, args=(side,), daemon=True).start()
 
     def _finish(self):
         def f():
             self.busy = False
             if self.win.winfo_exists():
-                self.draw_mic(); self.draw_top()
+                self.draw_mic()
         self.api.ui(f)
 
     def _listen(self, side):
@@ -310,7 +308,7 @@ class TalkWindow:
 
     def clear(self):
         self.last = {"orig": "", "tr": "", "side": 0}
-        self.txt.config(text="Нажмите микрофон и говорите"); self.draw_top(); self.status.config(text="")
+        self.show_last(); self.status.config(text="")
 
     def back(self):
         self.close()
@@ -363,7 +361,7 @@ class TalkWindow:
             if sel:
                 x = items[sel[0]]
                 self.src, self.dst = x["s"], x["d"]
-                self.cb_src.set(self.cb_src["values"][self.codes.index(self.src)]); self.cb_dst.set(self.cb_dst["values"][self.codes.index(self.dst)])
+                self.cb[0].set(self.cb[0]["values"][self.codes.index(self.src)]); self.cb[1].set(self.cb[1]["values"][self.codes.index(self.dst)])
                 self.lang_changed(); self.set_result(x["o"], x["r"], 0); w.destroy()
         lb.bind("<Double-Button-1>", pick)
         self.btn(w, "Открыть выбранное", "main", pick).pack(pady=(0, 8))
