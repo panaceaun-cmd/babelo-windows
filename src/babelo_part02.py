@@ -1144,22 +1144,6 @@ def add_controls(parent, dark, app, basic=True, sliders=True):
         tk.Label(parent, text=text, anchor="w", justify="left", **kw).pack(fill="x", padx=12, pady=(8, 0))
 
     if basic:
-        sep_var = tk.BooleanVar(value=bool(CFG.get("separate", False)))
-
-        def sep_toggle():
-            CFG["separate"] = bool(sep_var.get())
-            save_settings()
-            if CFG["separate"]:
-                app.ensure_sep_model_async()
-        tk.Checkbutton(parent, text="Отделять голос от музыки и шума: звуки видео остаются, вместо речи — озвучка перевода",
-                       variable=sep_var, command=sep_toggle, anchor="w", justify="left", wraplength=460,
-                       **kw).pack(fill="x", padx=12, pady=(8, 0))
-        warn = tk.Label(parent, text="⚠ Увеличивает время подгрузки — рекомендуется только для мощного компьютера. "
-                                     "Нужна модель ~170 МБ: скачается сама при включении.", anchor="w", justify="left",
-                        wraplength=460, fg="#ffc83d" if dark else "#9a4a00", **({"bg": BG} if dark else {}))
-        warn._warn = True
-        warn.pack(fill="x", padx=34, pady=(0, 2))
-        refresh.append(lambda: sep_var.set(bool(CFG.get("separate", False))))
         lab("Режим перевода")
         cm = ttk.Combobox(parent, state="readonly", values=[t for _, t in MODES])
         cm.pack(fill="x", padx=12)

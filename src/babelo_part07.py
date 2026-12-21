@@ -187,6 +187,18 @@
             save_settings()
         ttk.Checkbutton(parent, text="Оставлять звуки видео (музыку, шум, атмосферу), когда в видео никто не говорит",
                         variable=G.v_atmo, command=atmo_opt).pack(anchor="w", padx=12, pady=(2, 0))
+        G.v_sep = tk.BooleanVar(value=bool(CFG.get("separate", False)))
+
+        def sep_opt():
+            CFG["separate"] = bool(G.v_sep.get())
+            save_settings()
+            if CFG["separate"]:
+                self.ensure_sep_model_async()
+        ttk.Checkbutton(parent, text="Отделять голос от музыки и шума: звуки видео остаются, вместо речи — озвучка перевода",
+                        variable=G.v_sep, command=sep_opt).pack(anchor="w", padx=12, pady=(8, 0))
+        tk.Label(parent, text="⚠ Увеличивает время подгрузки — рекомендуется только для мощного компьютера. "
+                              "Нужна модель ~170 МБ: скачается сама при включении.", anchor="w", justify="left",
+                 wraplength=460, fg="#9a4a00").pack(fill="x", padx=34, pady=(0, 2))
         Btn(parent, text="Не успевает озвучивать", command=self.show_speed_help).pack(anchor="w", padx=12, pady=2)
         Btn(parent, text="Не успевает распознавать", command=self.show_model_help).pack(anchor="w", padx=12, pady=2)
         G.v_esc = tk.BooleanVar(value=bool(CFG.get("esc_stops", True)))

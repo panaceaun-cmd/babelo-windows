@@ -2145,12 +2145,9 @@ class App:
         fb = Flow(header or parent)
         fb.pack(fill="x", padx=10, pady=(2, 2))
         Btn(fb, kind="green", text="Открыть видео/аудио файл (проигрыватель с непрерывным переводом)", command=self.pick_file).pack(side="left", padx=2)
-        Btn(fb, kind="blue", text="Открыть ссылку…", command=self.pick_url).pack(side="left", padx=2)
         Btn(fb, kind="navy", text="⚙ Настройки", command=lambda: self.open_gear(parent.master.master)).pack(side="left", padx=2)
-        Btn(fb, kind="blue", text="☰ Меню Super Translation", command=self.show_launcher).pack(side="left", padx=2)
         fb2 = Flow(header or parent)
         fb2.pack(fill="x", padx=10, pady=(2, 2))
-        Btn(fb2, kind="red", text="Выключить перевод (Esc)", command=self.stop).pack(side="left", padx=2)
         Btn(fb2, kind="orange", text="Перезапустить программу (двойное F10)", command=self.restart_program).pack(side="left", padx=2)
 
         # --- запуск и ярлыки
