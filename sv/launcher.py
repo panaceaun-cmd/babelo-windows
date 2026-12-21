@@ -12,7 +12,7 @@ CARDS = [
     {"key": "subs", "title": "Subtitle Voice", "sub": "Перевод субтитров", "img": "card_sv.jpg", "ready": True},
     {"key": "screen", "title": "ScreenTranslator", "sub": "Перевод экрана и фото", "img": "card_st.jpg", "ready": True},
 ]
-HOTKEYS = ["F6", "F7", "F8", "F9", "F10", "F11", "F12"]
+HOTKEYS = ["F6", "F7", "F10", "F11", "F12"]          # F8 и F9 заняты ScreenTranslator
 BG, FG, ACC = "#0b1530", "#eaf0ff", "#5aa0ff"
 
 

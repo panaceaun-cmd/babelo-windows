@@ -313,10 +313,26 @@ class LocalServer:
                         src, tgt = body.get("src"), body.get("tgt")
                         if src not in LANGS or tgt not in LANGS:
                             raise ValueError("язык не поддерживается")
-                        if not HUB.translator_ready():
+                        if not HUB.translator_ready() or (body.get("local") and not HUB.translator_local()):
                             raise RuntimeError("модель перевода ещё не скачана")
                         HUB.load_nllb(int(CFG["threads"]))
-                        self._send(200, {"text": HUB.translate_plain(str(body.get("text", ""))[:3000], src, tgt)})
+                        self._send(200, {"text": HUB.translate_plain(str(body.get("text", ""))[:3000], src, tgt, local=bool(body.get("local")))})
+                    elif self.path == "/translate/status":                       # встроенный переводчик ScreenTranslator: готова ли модель
+                        self._send(200, {"ready": HUB.translator_local(), "busy": NLLB_DL["busy"], "pct": NLLB_DL["pct"], "error": NLLB_DL["error"]})
+                    elif self.path == "/translate/download":
+                        if not NLLB_DL["busy"] and not HUB.translator_local():
+                            NLLB_DL.update(busy=True, pct=0, error="")
+
+                            def _dl():
+                                try:
+                                    HUB.download(CFG.get("whisper", "small"), lambda msg, frac=None: NLLB_DL.update(pct=int((frac or 0) * 100)),
+                                                 threading.Event(), whisper=False)
+                                except Exception as ex:
+                                    NLLB_DL["error"] = str(ex)[:200]
+                                finally:
+                                    NLLB_DL["busy"] = False
+                            threading.Thread(target=_dl, daemon=True).start()
+                        self._send(200, {"ok": True})
                     elif self.path == "/reverse":
                         HUB.load_nllb(int(CFG["threads"]))
                         self._send(200, {"word": HUB.reverse_word(str(body.get("word", ""))[:80], body["src"], body["tgt"])})

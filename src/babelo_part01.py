@@ -17,7 +17,7 @@ if os.name != "nt":
     print("Video Translation работает только в Windows")
     sys.exit(1)
 
-APP_VERSION = "2026-12-21.13"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
+APP_VERSION = "2026-12-21.14"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
 
 
 def _overlay_bootstrap():
@@ -170,6 +170,8 @@ def load_settings():
     return s
 
 CFG = load_settings()
+if CFG.get("menu_key") in ("F8", "F9"):          # F8/F9 теперь заняты ScreenTranslator: меню — по умолчанию F10
+    CFG["menu_key"] = "F10"
 _LAST_LOGGED = {k: v for k, v in CFG.items() if not isinstance(v, (dict, list))}
 APP_REF = None
 _SAVE_LOCK = threading.Lock()
@@ -733,8 +735,8 @@ class ModelHub:
     def translator_local(self):
         return os.path.exists(os.path.join(NLLB_DIR, "model.bin"))
 
-    def translate_plain(self, text, src, tgt):
-        r = self._online_tr(text, src, tgt)
+    def translate_plain(self, text, src, tgt, local=False):
+        r = None if local else self._online_tr(text, src, tgt)
         if r is not None:
             return r
         self._ensure(False)
@@ -812,6 +814,7 @@ class ModelHub:
         return self.rev_cache[key]
 
 HUB = ModelHub()
+NLLB_DL = {"busy": False, "pct": 0, "error": ""}      # загрузка модели перевода по просьбе ScreenTranslator
 
 # ---------------------------------------------------------------- нейросетевые голоса
 def neural_list(lang):

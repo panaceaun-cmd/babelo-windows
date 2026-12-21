@@ -619,7 +619,7 @@ def offline_libs_needed():
     return False      # in Super Translation Panacea ctranslate2 / sentencepiece / py3langid are bundled
 
 
-def offline_installed():
+def own_offline_installed():
     try:
         for name, size, _ in MODEL_FILES:
             if (MODEL_DIR / name).stat().st_size != size:
@@ -756,12 +756,12 @@ class OfflineTranslator:
         self.translator = self.sp = self.langid = None
 
     def available(self):
-        return self.translator is not None or offline_installed()
+        return self.translator is not None or own_offline_installed()
 
     def _load(self):
         if self.translator is not None:
             return
-        if not offline_installed():
+        if not own_offline_installed():
             raise OfflineUnavailable("not downloaded")
         if offline_libs_needed() and str(LIB_DIR) not in sys.path:
             sys.path.insert(0, str(LIB_DIR))
@@ -883,7 +883,7 @@ class OfflineProcess:
         self.proc = None
 
     def available(self):
-        return offline_installed()
+        return own_offline_installed()
 
     def _start(self):
         if getattr(sys, "frozen", False):
@@ -908,7 +908,7 @@ class OfflineProcess:
     def translate(self, texts, target):
         """Same contract as OfflineTranslator.translate."""
         with self.lock:
-            if not offline_installed():
+            if not own_offline_installed():
                 raise OfflineUnavailable("not downloaded")
             line = ""
             try:
@@ -951,10 +951,103 @@ def offline_worker_main():
         real_out.flush()
 
 
-OFFLINE = OfflineProcess()
+# ---------------------------------------------------------------- built-in translator shared with the main program
+HOST_URL = "http://127.0.0.1:47831"
+HOST_LANGS = set("ar az bg ca cs da de el en es et fa fi fr ga he hi hr hu id it ja ko lt lv ms nb nl pl pt ro ru sk sl sq sr sv th tl tr uk ur vi zh".split())
+HOST_ALIASES = {"zh-cn": "zh", "zh-tw": "zh", "zh-CN": "zh", "zh-TW": "zh", "no": "nb", "nn": "nb", "fil": "tl", "iw": "he"}
+
+
+def host_post(path, body=None, timeout=3.0):
+    """JSON request to the main program's local server; None when it is not running."""
+    try:
+        req = urllib.request.Request(HOST_URL + path, data=json.dumps(body or {}).encode("utf-8"),
+                                     headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+_host_ready_cache = [0.0, False]
+
+
+def host_ready():
+    """The shared NLLB translator of Super Translation Panacea is downloaded and the program answers."""
+    now = time.monotonic()
+    if now - _host_ready_cache[0] > 5:
+        r = host_post("/translate/status", timeout=0.5)
+        _host_ready_cache[:] = [now, bool(r and r.get("ready"))]
+    return _host_ready_cache[1]
+
+
+def offline_installed():
+    """The built-in translator is usable: the shared one of the main program, or the own m2m100 copy."""
+    return host_ready() or own_offline_installed()
+
+
+def detect_lang(text):
+    """Language code known to the shared translator, or None. Scripts first, then langdetect."""
+    script = dominant_script(text)
+    if script == "kana":
+        return "ja"
+    if script == "hangul":
+        return "ko"
+    if script == "han":
+        return "zh"
+    with contextlib.suppress(Exception):
+        import langdetect
+        langdetect.DetectorFactory.seed = 0
+        code = langdetect.detect(text)
+        code = HOST_ALIASES.get(code, code)
+        if code in HOST_LANGS:
+            return code
+    return None
+
+
+class HybridOffline:
+    """Built-in translator: the model of the main program (NLLB, one download for all directions);
+    when the main program is not running — the own m2m100 copy, if it was downloaded."""
+
+    def __init__(self):
+        self.own = OfflineProcess()
+
+    def available(self):
+        return host_ready() or own_offline_installed()
+
+    def close(self):
+        self.own.close()
+
+    def translate(self, texts, target):
+        if not host_ready():
+            return self.own.translate(texts, target)
+        tgt = HOST_ALIASES.get(target, target)
+        if tgt not in HOST_LANGS:
+            raise OfflineUnavailable("target language %s is not supported by the built-in translator" % target)
+        srcs = [detect_lang(t) if any(ch.isalpha() for ch in t) else None for t in texts]
+        main = {}
+        for t, s_ in zip(texts, srcs):                 # short labels take the language of the longer texts around
+            if s_ and len(t.split()) >= 3:
+                main[s_] = main.get(s_, 0) + len(t)
+        main = max(main, key=main.get) if main else None
+        out = []
+        for t, s_ in zip(texts, srcs):
+            s_ = s_ if (s_ and (len(t.split()) >= 3 or not main)) else (main or s_)
+            if not s_ or s_ == tgt:
+                out.append(t)
+                continue
+            r = host_post("/translate/plain", {"text": t, "src": s_, "tgt": tgt, "local": True}, timeout=90)
+            if r is None or "text" not in r:
+                raise OfflineUnavailable("the built-in translator did not answer")
+            out.append(r["text"] or t)
+        return out
+
+
+OFFLINE = HybridOffline()
 
 
 def offline_selftest():
+    if host_ready():
+        return None
     """Translates a known sentence right after the download. Returns None when it works, or the
     reason why not, so a broken install is reported at once instead of on the first screen."""
     try:
@@ -3363,6 +3456,13 @@ class App:
         ui_combo.pack(anchor=anchor)
 
         ttk.Button(frame, text="◀ Super Translation Panacea (F10)", command=back_to_menu).pack(anchor=anchor, pady=(0, 8))
+        self.banner_img = None
+        try:
+            from PIL import ImageTk
+            self.banner_img = ImageTk.PhotoImage(Image.open(resource_path("st_banner.jpg")))
+            ttk.Label(frame, image=self.banner_img).pack(anchor=anchor, pady=(0, 6))
+        except Exception:  # noqa: BLE001 — no banner file: just skip it
+            pass
         title_font = ("Segoe UI", 24, "bold") if sys.platform == "win32" else ("DejaVu Sans", 22, "bold")
         ttk.Label(frame, text=APP_NAME, font=title_font, foreground="#1a5fd6").pack(anchor=anchor, pady=(0, 10))
         label(tr("snap_title"), bold=True)
@@ -3507,7 +3607,20 @@ class App:
 
         def work():
             try:
-                install_offline(progress)
+                if host_post("/translate/status") is not None:        # the shared model of the main program
+                    host_post("/translate/download")
+                    while True:
+                        st = host_post("/translate/status") or {}
+                        if st.get("ready"):
+                            _host_ready_cache[:] = [0.0, False]
+                            break
+                        if st.get("error"):
+                            raise RuntimeError(st["error"])
+                        pct = int(st.get("pct") or 0)
+                        progress(pct, 100)
+                        time.sleep(1.0)
+                else:
+                    install_offline(progress)
             except Exception as exc:  # noqa: BLE001
                 log_error("built-in translator download", type(exc), exc, exc.__traceback__)
                 self.events.put(("offline_failed", exc))

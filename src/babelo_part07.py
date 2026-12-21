@@ -690,6 +690,9 @@ def run_subtitle_module():
             assert _out.size == _img.size
             assert len(sc.ui_languages()) >= 45, "языки ScreenTranslator не найдены"
             assert sc.app_icon_image(32).size == (32, 32)
+            assert sc.detect_lang("Hello, how are you doing today my friend?") == "en" and sc.detect_lang("Привет, как дела у тебя сегодня?") == "ru"
+            sc.OFFLINE.available()                                     # без главной программы не падает
+            assert "F8" not in launcher.HOTKEYS and "F9" not in launcher.HOTKEYS
             lines.append("OK ScreenTranslator: module, languages %d, render" % len(sc.ui_languages()))
             import types
             from sv import talk
