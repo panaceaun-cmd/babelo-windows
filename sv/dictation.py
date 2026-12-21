@@ -70,16 +70,17 @@ def fix_text(t, lang, online=True):
 
 
 class Dictaphone:
-    def __init__(self, tw):
+    def __init__(self, tw, init_text="", lang=None, to=None, title="🎙 Диктофон", on_save=None):
         self.tw, self.api, self.P = tw, tw.api, tw.P
         P = self.P
-        self.lang, self.to = tw.src, tw.dst
+        self.on_save = on_save                                    # режим «текст лекции»: сохранение правок через эту функцию
+        self.lang, self.to = lang or tw.src, to or tw.dst
         self.running, self.finishing = False, False
         self.q, self.working = [], 0
         self.cfg = tw.cfg.setdefault("dict", {"items": [], "online": True})
         self.cfg.setdefault("items", []); self.cfg.setdefault("online", True)
         self.win = tk.Toplevel(tw.win)
-        self.win.title("🎙 Диктофон"); self.win.configure(bg=P["bg"]); self.win.geometry("760x720")
+        self.win.title(title); self.win.configure(bg=P["bg"]); self.win.geometry("760x720")
         self.win.protocol("WM_DELETE_WINDOW", self.close)
         names = ["%s (%s)" % (self.api.langs[c][0], c) for c in tw.codes]
         top = tk.Frame(self.win, bg=P["bg"]); top.pack(fill="x", padx=12, pady=(10, 2))
@@ -124,6 +125,9 @@ class Dictaphone:
                            padx=10, pady=8, height=6, undo=True, highlightthickness=2, highlightbackground=P["deep"], highlightcolor=P["main"])
         self.out.pack(fill="both", expand=True, padx=12, pady=(4, 10))
         self.saved_id = None
+        if init_text:
+            self.txt.insert("1.0", init_text)
+            self.say("Текст открыт. Его можно править, копировать, дописывать голосом, переводить, озвучивать и отправлять.")
 
     # ---------------------------------------------------------------- служебное
     def alive(self):
@@ -274,6 +278,9 @@ class Dictaphone:
     def save_item(self):
         t = self.get()
         if not t:
+            return
+        if self.on_save:
+            self.on_save(t)
             return
         items = self.cfg["items"]
         if self.saved_id is not None and self.saved_id < len(items) and items[self.saved_id]["text"] is not None:

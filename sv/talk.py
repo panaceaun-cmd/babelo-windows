@@ -674,7 +674,7 @@ class Lecture:
         self.q = []                                              # распознанные куски, ждущие перевода
         self.log_lines = []
         self.win = tk.Toplevel(tw.win)
-        self.win.title("🎓 Непрерывный перевод"); self.win.configure(bg=P["bg"]); self.win.geometry("560x560")
+        self.win.title("🎓 Непрерывный перевод"); self.win.configure(bg=P["bg"]); self.win.geometry("640x760")
         self.win.protocol("WM_DELETE_WINDOW", self.close)
         row = tk.Frame(self.win, bg=P["bg"]); row.pack(fill="x", padx=10, pady=8)
         names = ["%s (%s)" % (self.api.langs[c][0], c) for c in tw.codes]
@@ -693,14 +693,25 @@ class Lecture:
                        selectcolor=P["card"], activebackground=P["bg"], activeforeground=P["text"]).pack(anchor="w", padx=10)
         self.state = tk.Label(self.win, text="Остановлено", bg=P["bg"], fg=P["light"], font=("Segoe UI", 11, "bold"))
         self.state.pack(anchor="w", padx=10, pady=(6, 0))
-        self.out = tk.Text(self.win, bg=P["card"], fg=P["text"], wrap="word", font=("Segoe UI", 11), bd=0, padx=8, pady=6)
-        self.out.pack(fill="both", expand=True, padx=10, pady=6)
-        self.out.tag_config("o", foreground=P["sub"]); self.out.tag_config("t", foreground=P["text"], font=("Segoe UI", 12, "bold"))
+        self.online = tk.BooleanVar(value=bool(tw.cfg.get("dict", {}).get("online", True)))
+        tk.Checkbutton(self.win, text="Исправлять ошибки и знаки препинания (онлайн)", variable=self.online, bg=P["bg"], fg=P["text"],
+                       selectcolor=P["card"], activebackground=P["bg"], activeforeground=P["text"]).pack(anchor="w", padx=10)
+        kw = dict(bg=P["card"], fg=P["text"], insertbackground=P["text"], wrap="word", bd=0, padx=8, pady=6, undo=True,
+                  highlightthickness=2, highlightbackground=P["deep"], highlightcolor=P["main"])
+        tk.Label(self.win, text="Текст лекции (можно править)", bg=P["bg"], fg=P["light"], anchor="w").pack(fill="x", padx=10)
+        self.out = tk.Text(self.win, font=("Segoe UI", 12), height=9, **kw)
+        self.out.pack(fill="both", expand=True, padx=10, pady=(2, 4))
+        tk.Label(self.win, text="Перевод", bg=P["bg"], fg=P["light"], anchor="w").pack(fill="x", padx=10)
+        self.out_tr = tk.Text(self.win, font=("Segoe UI", 12, "bold"), height=6, **kw)
+        self.out_tr.pack(fill="both", expand=True, padx=10, pady=(2, 6))
         bar = tk.Frame(self.win, bg=P["bg"]); bar.pack(pady=(0, 10))
         self.b_go = tw.btn(bar, "▶ Старт", "main", self.toggle); self.b_go.pack(side="left", padx=4)
+        tw.btn(bar, "💾 Сохранить", "deep", self.save).pack(side="left", padx=4)
+        tw.btn(bar, "📝 Текст", "neutral", self.open_text).pack(side="left", padx=4)
+        tw.btn(bar, "📚 Лекции", "neutral", self.library).pack(side="left", padx=4)
         tw.btn(bar, "🆕 Новая", "neutral", self.new).pack(side="left", padx=4)
-        tw.btn(bar, "💾 Сохранить", "neutral", self.save).pack(side="left", padx=4)
-        tw.btn(bar, "Закрыть", "deep", self.close).pack(side="left", padx=4)
+        tw.btn(bar, "Закрыть", "neutral", self.close).pack(side="left", padx=4)
+        self.lec_id = None
 
     def alive(self):
         try:
@@ -724,7 +735,7 @@ class Lecture:
         self.running = False; self.stop_evt.set(); self.b_go.config(text="▶ Старт")
 
     def new(self):
-        self.out.delete("1.0", "end"); self.log_lines.clear(); self.q.clear()
+        self.out.delete("1.0", "end"); self.out_tr.delete("1.0", "end"); self.log_lines.clear(); self.q.clear(); self.lec_id = None
 
     def close(self):
         self.stop()
@@ -734,9 +745,12 @@ class Lecture:
             pass
 
     def show(self, orig, tr):
+        """Текст идёт сплошным абзацем, без нумерации фраз: оригинал сверху, перевод ниже."""
         def f():
             if self.alive():
-                self.out.insert("end", orig + "\n", "o"); self.out.insert("end", tr + "\n\n", "t"); self.out.see("end")
+                for box, s in ((self.out, orig), (self.out_tr, tr)):
+                    cur = box.get("1.0", "end").rstrip("\n")
+                    box.insert("end-1c", ("" if not cur else " ") + s); box.see("end")
         self.api.ui(f)
         self.log_lines.append((orig, tr))
 
@@ -769,6 +783,10 @@ class Lecture:
                     buf, started, quiet_since = [], False, None
                     if len(seg) > mic.rate * 0.6:
                         self.q.append(self.api.to16k(seg, mic.rate).astype(np.float32))
+            if started and buf:                                       # пауза: недосказанное не теряется
+                seg = np.concatenate(buf)
+                if len(seg) > mic.rate * 0.6:
+                    self.q.append(self.api.to16k(seg, mic.rate).astype(np.float32))
         finally:
             mic.close()
 
@@ -791,6 +809,8 @@ class Lecture:
                     continue
                 pending = (pending + " " + text).strip()
                 if SENT_END.search(pending) or len(pending) > 220 or not self.q and len(pending) > 90:
+                    from sv import dictation
+                    pending = dictation.fix_text(pending, src, bool(self.online.get()))     # знаки препинания и исправление ошибок
                     tr = self.api.translate(pending, src, dst)
                     self.show(pending, tr)
                     pct = int(100 * float(self.speed.get())) + (40 if len(self.q) > 2 else 0)     # при отставании ускоряется само
@@ -803,14 +823,73 @@ class Lecture:
             except Exception as e:
                 self.api.log("Лекция: %s" % e)
                 self.api.ui(lambda e=e: self.state.config(text="Ошибка: %s" % e))
+        if pending:                                                  # пауза: дописать и перевести остаток фразы
+            try:
+                from sv import dictation
+                src, dst = self.src, self.dst
+                pending = dictation.fix_text(pending, src, bool(self.online.get()))
+                self.show(pending, self.api.translate(pending, src, dst))
+            except Exception as e:
+                self.api.log("Лекция (остаток): %s" % e)
+
+    def texts(self):
+        return self.out.get("1.0", "end").strip(), self.out_tr.get("1.0", "end").strip()
+
+    def lectures(self):
+        return self.tw.cfg.setdefault("lect", [])
 
     def save(self):
-        if not self.log_lines:
+        """Сохраняет лекцию (текст и перевод) в «Лекции» и открывает её текст: править, копировать, переводить, озвучивать, отправлять."""
+        o, r = self.texts()
+        if not o:
+            self.state.config(text="Пока нечего сохранять: начните лекцию.")
             return
-        p = filedialog.asksaveasfilename(parent=self.win, defaultextension=".txt", initialfile="Лекция.txt", filetypes=[("Текст", "*.txt")])
-        if p:
-            with open(p, "w", encoding="utf-8") as f:
-                f.write("ОРИГИНАЛ:\n" + "\n".join(o for o, _ in self.log_lines) + "\n\nПЕРЕВОД:\n" + "\n".join(t for _, t in self.log_lines) + "\n")
+        if self.running:
+            self.stop(); self.state.config(text="Пауза")
+        L = self.lectures()
+        if self.lec_id is not None and self.lec_id < len(L):
+            L[self.lec_id].update(o=o, r=r, src=self.src, dst=self.dst)
+        else:
+            L.insert(0, {"t": time.strftime("%d.%m.%Y %H:%M"), "o": o, "r": r, "src": self.src, "dst": self.dst}); self.lec_id = 0
+            del L[100:]
+        self.api.save()
+        self.state.config(text="Лекция сохранена в «📚 Лекции».")
+        self.open_text()
+
+    def open_text(self):
+        o, r = self.texts()
+        if not o:
+            self.state.config(text="Пока нет текста лекции.")
+            return
+        from sv import dictation
+
+        def on_save(t):
+            self.out.delete("1.0", "end"); self.out.insert("1.0", t)
+            L = self.lectures()
+            if self.lec_id is not None and self.lec_id < len(L):
+                L[self.lec_id]["o"] = t
+            self.api.save()
+        dictation.Dictaphone(self.tw, init_text=o, lang=self.src, to=self.dst, title="📝 Текст лекции", on_save=on_save)
+
+    def library(self):
+        L = self.lectures()
+        if not L:
+            self.state.config(text="Сохранённых лекций пока нет."); return
+        w = tk.Toplevel(self.win); w.title("Лекции"); w.configure(bg=self.P["bg"]); w.geometry("520x380")
+        lb = tk.Listbox(w, bg=self.P["card"], fg=self.P["text"], font=("Segoe UI", 11), activestyle="none", selectbackground=self.P["main"])
+        lb.pack(fill="both", expand=True, padx=10, pady=10)
+        for it in L:
+            lb.insert("end", "%s — %s" % (it["t"], it["o"][:60].replace("\n", " ")))
+
+        def pick(_=None):
+            s = lb.curselection()
+            if s:
+                it = L[s[0]]
+                self.out.delete("1.0", "end"); self.out.insert("1.0", it["o"])
+                self.out_tr.delete("1.0", "end"); self.out_tr.insert("1.0", it.get("r", ""))
+                self.lec_id = s[0]; w.destroy(); self.open_text()
+        lb.bind("<Double-Button-1>", pick)
+        self.tw.btn(w, "Открыть выбранную", "main", pick).pack(pady=(0, 10))
 
 
 def active():

@@ -707,6 +707,13 @@ def run_subtitle_module():
             lec = talk.Lecture(tw)
             r2.update()
             assert lec.alive()
+            lec.show("Привет, мир.", "Hello, world."); lec.show("Вторая фраза.", "Second phrase."); r2.update()
+            assert lec.texts() == ("Привет, мир. Вторая фраза.", "Hello, world. Second phrase."), "лекция: текст не сплошной"
+            lec.save(); r2.update()
+            assert tw.cfg["lect"] and tw.cfg["lect"][0]["o"].startswith("Привет"), "лекция не сохранилась"
+            for ch in tw.win.winfo_children():
+                if isinstance(ch, tk.Toplevel) and ch.title() == "📝 Текст лекции":
+                    ch.destroy()
             lec.close()
             from sv import dictation
             assert dictation.local_fix("привет  как дела ,надеюсь", "ru") == "Привет как дела, надеюсь."
