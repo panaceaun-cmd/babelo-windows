@@ -16,6 +16,16 @@ HOTKEYS = ["F6", "F7", "F8", "F9", "F10", "F11", "F12"]
 BG, FG, ACC = "#0b1530", "#eaf0ff", "#5aa0ff"
 
 
+def _menu_names():
+    """Названия программ на языке меню пользователя (язык из настроек Subtitle Voice; нет настройки — русский)."""
+    try:
+        from sv import appnames
+        from sv.config import Config
+        return appnames.names(Config.load().get("ui_lang") or "ru")
+    except Exception:
+        return None
+
+
 def _asset(name):
     for base in (getattr(sys, "_MEIPASS", None), os.path.dirname(os.path.abspath(sys.executable)),
                  str(Path(__file__).resolve().parent / "assets")):
@@ -82,6 +92,8 @@ class Launcher:
         tk.Label(self.win, text="Выберите направление перевода — все четыре работают на одной общей базе языков, моделей и голосов",
                  bg=BG, fg="#9fb4e6", font=("Segoe UI", 10), wraplength=2 * cw).grid(row=1, column=0, columnspan=2, pady=(0, 8))
         self.btns = {}
+        nm = _menu_names()
+        keys = {"talk": 0, "video": 1, "subs": 2, "screen": 3}
         for i, c in enumerate(CARDS):
             n, h = _card_image(c, cw), _card_image(c, cw, True)
             self.imgs[c["key"]] = (ImageTk.PhotoImage(n), ImageTk.PhotoImage(h))
@@ -90,7 +102,11 @@ class Launcher:
             b = tk.Label(fr, image=self.imgs[c["key"]][0], bg=BG, bd=3, relief="flat", cursor="hand2",
                          highlightthickness=2, highlightbackground="#27406e")
             b.pack()
-            cap = tk.Label(fr, text="%s — %s" % (c["title"], c["sub"] if c["ready"] else c["sub"] + " (в разработке)"),
+            if nm:
+                cap_text = nm[keys[c["key"]]] + ("" if c["ready"] else " · " + nm[4])
+            else:
+                cap_text = "%s — %s" % (c["title"], c["sub"] if c["ready"] else c["sub"] + " (в разработке)")
+            cap = tk.Label(fr, text=cap_text,
                            bg=BG, fg=FG, font=("Segoe UI", 10, "bold"))
             cap.pack(pady=(3, 0))
             b.bind("<Enter>", lambda e, k=c["key"], w=b: (w.config(image=self.imgs[k][1], highlightbackground=ACC)))
