@@ -696,6 +696,13 @@ def run_subtitle_module():
             pw = tw.pill_window("test", [("a", lambda: None, None), ("b", lambda: None, "#d62839")])
             r2.update(); pw.destroy()
             r2.update()
+            tw.layout(0, 500, 480); tw.layout(1, 500, 480)
+            assert tw.half[0].find_withtag("micimg") and tw.half[1].find_withtag("micimg"), "микрофон не нарисован"
+            tw.edit_dialog(); r2.update()
+            for ch in tw.win.winfo_children():
+                if isinstance(ch, tk.Toplevel) and ch.title() == "Исправить текст":
+                    ch.destroy()
+            r2.update()
             assert tw.last["tr"] == "hello" and tw.cfg["hist"] and tw.mic[0].winfo_exists() and tw.big[1].winfo_exists()
             lec = talk.Lecture(tw)
             r2.update()

@@ -1,7 +1,9 @@
 """Talking Translator для Windows: говорите — программа распознаёт, переводит и озвучивает.
 Окно из двух половин (верхняя перевёрнута для собеседника), 🎓 режим «Лекция» (непрерывный перевод), история и избранное.
 Распознавание, перевод и голоса — общие с остальными направлениями (api передаёт главное окно программы)."""
+import os
 import re
+import sys
 import threading
 import time
 import tkinter as tk
@@ -10,6 +12,10 @@ from tkinter import filedialog, messagebox, ttk
 import numpy as np
 import tkinter.font as tkfont
 
+try:
+    from PIL import Image, ImageDraw
+except Exception:
+    Image = ImageDraw = None
 try:
     from sv import talk_gfx as gfx                              # объёмные кнопки и значки (Pillow)
     from PIL import ImageTk
@@ -35,6 +41,48 @@ def _mix(a, b, t):
 
 def clean(text):
     return re.sub(r"\s+", " ", NOISE.sub(" ", text or "")).strip()
+
+
+def _asset(name):
+    from pathlib import Path
+    for base in (getattr(sys, "_MEIPASS", None), os.path.dirname(os.path.abspath(sys.executable)),
+                 str(Path(__file__).resolve().parent / "assets")):
+        if base and os.path.exists(os.path.join(base, name)):
+            return os.path.join(base, name)
+    return None
+
+
+def _hex3(c):
+    return tuple(int(c[i:i + 2], 16) for i in (1, 3, 5))
+
+
+def gradient(w, h, c1, c2, diagonal=False):
+    """Плавный градиент (как фон половин на Android): по диагонали (баннер) или сверху вниз."""
+    a, b = np.array(_hex3(c1), dtype=np.float32), np.array(_hex3(c2), dtype=np.float32)
+    if diagonal:
+        t = (np.linspace(0, 1, w)[None, :] + np.linspace(0, 1, h)[:, None]) / 2
+    else:
+        t = np.repeat(np.linspace(0, 1, h)[:, None], w, axis=1)
+    arr = (a[None, None, :] + (b - a)[None, None, :] * t[:, :, None]).astype(np.uint8)
+    return Image.fromarray(arr, "RGB")
+
+
+class CText:
+    """Подпись на холсте с интерфейсом Label.config(text=..., wraplength=...) — остальной код работает без изменений."""
+
+    def __init__(self, canvas, item):
+        self.c, self.item = canvas, item
+
+    def config(self, **kw):
+        o = {}
+        if "text" in kw:
+            o["text"] = kw["text"]
+        if "wraplength" in kw:
+            o["width"] = kw["wraplength"]
+        self.c.itemconfigure(self.item, **o)
+
+    def winfo_exists(self):
+        return bool(self.c.winfo_exists())
 
 
 class Mic:
@@ -166,34 +214,64 @@ class TalkWindow:
         # две половины экрана: слева и справа — собеседники сидят за одним экраном
         body = tk.Frame(self.win, bg=P["bg"]); body.pack(fill="both", expand=True, padx=8, pady=8)
         body.columnconfigure(0, weight=1, uniform="h"); body.columnconfigure(2, weight=1, uniform="h"); body.rowconfigure(0, weight=1)
-        self.big, self.small, self.mic, self.cb = [None, None], [None, None], [None, None], [None, None]
+        self.big, self.small, self.mic, self.cb, self.half = [None, None], [None, None], [None, None], [None, None], [None, None]
         self.level = 0.0
         for side, col in ((0, 0), (1, 2)):
-            half = tk.Frame(body, bg=P["panel"] if side == 0 else P["card"], highlightthickness=2, highlightbackground=P["main"])
-            half.grid(row=0, column=col, sticky="nsew")
-            head = P["panel"] if side == 0 else P["card"]
-            half.configure(bg=head)
-            cb = ttk.Combobox(half, values=names, state="readonly", style="T.TCombobox", width=22)
+            c = tk.Canvas(body, bg=P["panel"] if side == 0 else P["bg"], highlightthickness=0, bd=0)
+            c.grid(row=0, column=col, sticky="nsew")
+            self.half[side] = self.mic[side] = c
+            cb = ttk.Combobox(c, values=names, state="readonly", style="T.TCombobox", width=22)
             cb.set(names[self.codes.index(self.src if side == 0 else self.dst)])
-            cb.pack(pady=(10, 4)); cb.bind("<<ComboboxSelected>>", lambda e: self.lang_changed())
+            cb.bind("<<ComboboxSelected>>", lambda e: self.lang_changed())
             self.cb[side] = cb
-            self.small[side] = tk.Label(half, text="", bg=head, fg=P["sub"] if side else _mix(P["panel"], "#ffffff", 0.6), font=("Segoe UI", 11),
-                                        wraplength=300, justify="center")
-            self.small[side].pack(fill="x", padx=12)
-            self.big[side] = tk.Label(half, text="", bg=head, fg="#ffffff" if side == 0 else P["text"], font=("Segoe UI", 17, "bold"),
-                                      wraplength=300, justify="center")
-            self.big[side].pack(fill="both", expand=True, padx=12)
-            m = tk.Canvas(half, width=104, height=104, bg=head, highlightthickness=0, cursor="hand2")
-            m.pack(pady=(4, 6)); m.bind("<Button-1>", lambda e, s=side: self.listen(s))
-            self.mic[side] = m
-            tk.Label(half, text="нажмите и говорите", bg=head, fg=P["sub"], font=("Segoe UI", 8)).pack(pady=(0, 8))
-            half.bind("<Configure>", lambda e, s=side: [self.big[s].config(wraplength=max(160, e.width - 36)), self.small[s].config(wraplength=max(160, e.width - 36))])
+            c.create_image(0, 0, anchor="nw", tags="bg")
+            c.create_window(0, 0, window=cb, tags="cb")
+            self.small[side] = CText(c, c.create_text(0, 0, text="", anchor="n", justify="center", font=("Segoe UI", 12),
+                                                      fill=_mix(P["panel"], "#ffffff", 0.7) if side == 0 else P["sub"], tags="small"))
+            self.big[side] = CText(c, c.create_text(0, 0, text="", anchor="center", justify="center", font=("Segoe UI", 18, "bold"),
+                                                    fill="#ffffff" if side == 0 else P["text"], tags="big"))
+            c.create_text(0, 0, text="нажмите микрофон и говорите", anchor="s", font=("Segoe UI", 8), fill=P["sub"] if side else _mix(P["panel"], "#ffffff", 0.6), tags="cap")
+            if gfx is not None:
+                c.create_image(0, 0, image=self.keep(gfx.circle(40, P["deep"], "✏️", ring=P["light"])), tags="edit")
+            else:
+                c.create_text(0, 0, text="✎", font=("Segoe UI", 18), fill=P["light"], tags="edit")
+            c.tag_bind("edit", "<Button-1>", lambda e: self.edit_dialog())
+            c.tag_bind("edit", "<Enter>", lambda e, c=c: c.config(cursor="hand2"))
+            c.tag_bind("edit", "<Leave>", lambda e, c=c: c.config(cursor=""))
+            for tg in ("big", "small"):
+                c.tag_bind(tg, "<Button-1>", lambda e: self.edit_dialog())
+            c.tag_bind("micimg", "<Button-1>", lambda e, s=side: self.listen(s))
+            c.tag_bind("micimg", "<Enter>", lambda e, c=c: c.config(cursor="hand2"))
+            c.tag_bind("micimg", "<Leave>", lambda e, c=c: c.config(cursor=""))
+            c.bind("<Configure>", lambda e, s=side: self.layout(s, e.width, e.height))
         mid = tk.Frame(body, bg=P["bg"]); mid.grid(row=0, column=1, sticky="ns", padx=4)
         tk.Button(mid, text="⇄", command=self.swap, bg=P["bg"], fg=P["sub"], bd=0, font=("Segoe UI", 18, "bold"), cursor="hand2",
                   activebackground=P["bg"]).pack(expand=True)
         self.status = tk.Label(self.win, text="", bg=P["bg"], fg=P["sub"], font=("Segoe UI", 9), wraplength=900)
         self.status.pack(fill="x", pady=(0, 6))
         self.show_last()
+
+    def layout(self, side, w, h):
+        """Раскладка половины: градиентный фон, язык, тексты, микрофон, подсказка, кнопка правки."""
+        if w < 50 or h < 50:
+            return
+        P, c = self.P, self.half[side]
+        if gfx is not None and Image is not None:
+            try:
+                im = gradient(max(w, 2), max(h, 2), _mix(P["panel"], "#000000", 0.0), P["main"], True) if side == 0 else \
+                    gradient(max(w, 2), max(h, 2), P["bg"], _mix(P["bg"], P["deep"], 0.35) if self.dark else _mix("#ffffff", P["main"], 0.10))
+                self._bgph = getattr(self, "_bgph", {}); self._bgph[side] = ImageTk.PhotoImage(im, master=self.win)
+                c.itemconfigure("bg", image=self._bgph[side])
+            except Exception:
+                pass
+        c.coords("cb", w / 2, 26)
+        wl = max(160, w - 44)
+        c.coords("small", w / 2, 56); c.itemconfigure("small", width=wl)
+        mic_cy = h - 92
+        c.coords("big", w / 2, (96 + mic_cy - 62) / 2 + 10); c.itemconfigure("big", width=wl)
+        c.coords("cap", w / 2, h - 8)
+        c.coords("edit", w - 32, h - 34)
+        self.mic_c = (w / 2, mic_cy)
         self.draw_mic()
 
     def show_last(self):
@@ -220,37 +298,51 @@ class TalkWindow:
         self.cb[1].set(self.cb[1]["values"][self.codes.index(self.dst)])
         self.lang_changed()
 
-    def mic_images(self, side):
-        key = ("mic", side)
-        if key not in self.__dict__.setdefault("_mic_cache", {}) or self._mic_cache[key][0] is not self.P:
-            base = self.P["deep"]
-            if gfx is not None:
-                a = self.keep(gfx.circle(104, base, "🎙", ring=self.P["main"]))
-                b = self.keep(gfx.circle(104, gfx.mix(base, "#ffffff", 0.12), "⏹️", ring=self.P["light"], glow=self.P["light"]))
-            else:
-                a = b = None
-            self._mic_cache[key] = (self.P, a, b)
-        return self._mic_cache[key][1:]
+    def mic_img(self):
+        """Круг с обводкой и объёмная картинка микрофона — тот же значок, что на Android (tt_mic.png)."""
+        if getattr(self, "_mic_key", None) == (self.P["main"], self.dark, self.style[0]):
+            return self._mic_ph
+        P, d, ss = self.P, 104, 3
+        S = d * ss
+        im = Image.new("RGBA", (S, S), (0, 0, 0, 0)); dr = ImageDraw.Draw(im)
+        dr.ellipse([6, 6, S - 6, S - 6], fill=_hex3(P["card"]) + (255,), outline=_hex3(P["main"]) + (255,), width=3 * ss)
+        pth = _asset("tt_mic.png")
+        if pth:
+            mi = Image.open(pth).convert("RGBA"); k = S * 0.62 / mi.width
+            mi = mi.resize((int(mi.width * k), int(mi.height * k)), Image.LANCZOS)
+            im.alpha_composite(mi, ((S - mi.width) // 2, (S - mi.height) // 2))
+        self._mic_ph = ImageTk.PhotoImage(im.resize((d, d), Image.LANCZOS), master=self.win)
+        self._mic_key = (P["main"], self.dark, self.style[0])
+        return self._mic_ph
 
     def draw_mic(self):
         P = self.P
         for side in (0, 1):
             try:
-                c = self.mic[side]
+                c = self.half[side]
                 if not c.winfo_exists():
                     return
             except Exception:
                 return
-            c.delete("all")
+            c.delete("mic")
+            cx, cy = getattr(self, "mic_c", (0, 0))
+            if not cx:
+                continue
             act = self.busy and self.active == side
-            idle, on = self.mic_images(side)
-            if idle is not None:
-                c.create_image(52, 52, image=on if act else idle)
+            if gfx is not None and Image is not None and _asset("tt_mic.png"):
+                try:
+                    c.create_image(cx, cy, image=self.mic_img(), tags=("mic", "micimg"))
+                except Exception:
+                    c.create_oval(cx - 48, cy - 48, cx + 48, cy + 48, fill=P["card"], outline=P["main"], width=3, tags=("mic", "micimg"))
             else:
-                c.create_oval(8, 8, 96, 96, fill=P["deep"], outline=P["light"] if act else P["main"], width=3)
-                c.create_text(52, 52, text="⏹" if act else "🎙", font=("Segoe UI Emoji", 28), fill="#ffffff")
-            if act:
-                c.create_arc(3, 3, 101, 101, start=90, extent=-(40 + 300 * min(1.0, self.level * 6)), style="arc", outline=P["light"], width=5)
+                c.create_oval(cx - 48, cy - 48, cx + 48, cy + 48, fill=P["card"], outline=P["main"], width=3, tags=("mic", "micimg"))
+                c.create_text(cx, cy, text="🎙", font=("Segoe UI Emoji", 30), fill=P["main"], tags=("mic", "micimg"))
+            c.create_oval(cx - 56, cy - 56, cx + 56, cy + 56, outline=_mix(P["card"], P["main"], 0.35), width=4, tags="mic")     # дорожка кольца
+            if act:                                                                           # дуга по громкости голоса
+                c.create_arc(cx - 56, cy - 56, cx + 56, cy + 56, start=90, extent=-(40 + 300 * min(1.0, self.level * 6)), style="arc",
+                             outline=P["main"], width=6, tags="mic")
+                g = 56 + 6 * min(1.0, self.level * 8)
+                c.create_oval(cx - g, cy - g, cx + g, cy + g, outline=_mix(P["card"], P["light"], 0.5), width=2, tags="mic")
 
     # ------------------------------------------------------------ распознавание и перевод
     def say(self, s):
@@ -354,6 +446,87 @@ class TalkWindow:
         if t:
             self.root.clipboard_clear(); self.root.clipboard_append(t)
             self.status.config(text="Скопировано.")
+
+    def edit_dialog(self):
+        """Ручное исправление оригинала и перевода; можно тут же перевести исправленный текст заново."""
+        if not (self.last["orig"] or self.last["tr"]):
+            self.status.config(text="Пока нечего исправлять — сначала скажите фразу.")
+            return
+        P, sp = self.P, self.last["side"]
+        a_code, b_code = (self.src, self.dst) if sp == 0 else (self.dst, self.src)
+        la, lb = self.api.langs[a_code][0], self.api.langs[b_code][0]
+        w = tk.Toplevel(self.win); w.title("Исправить текст"); w.configure(bg=P["bg"]); w.transient(self.win)
+        w.geometry("640x470+%d+%d" % (max(0, self.win.winfo_rootx() + 150), max(0, self.win.winfo_rooty() + 60)))
+
+        def field(title, text, h):
+            tk.Label(w, text=title, bg=P["bg"], fg=P["light"], font=("Segoe UI", 10, "bold"), anchor="w").pack(fill="x", padx=16, pady=(12, 2))
+            x = tk.Text(w, height=h, wrap="word", font=("Segoe UI", 13), bg=P["card"], fg=P["text"], insertbackground=P["text"],
+                        relief="flat", highlightthickness=2, highlightbackground=P["deep"], highlightcolor=P["main"], padx=8, pady=6, undo=True)
+            x.pack(fill="both", expand=True, padx=16)
+            x.insert("1.0", text)
+            return x
+        eo = field("Оригинал (%s)" % la, self.last["orig"], 4)
+        et = field("Перевод (%s)" % lb, self.last["tr"], 4)
+        info = tk.Label(w, text="", bg=P["bg"], fg=P["sub"], font=("Segoe UI", 9)); info.pack(pady=(4, 0))
+
+        def grab():
+            return eo.get("1.0", "end").strip(), et.get("1.0", "end").strip()
+
+        def store(o, r):
+            self.last = {"orig": o, "tr": r, "side": sp}
+            h = self.hist()
+            if h:
+                h[0]["o"], h[0]["r"] = o, r
+            self.api.save()
+            self.show_last()
+
+        def save():
+            o, r = grab()
+            store(o, r)
+            w.destroy()
+
+        def redo(from_orig):
+            o, r = grab()
+            src_t, f, to = (o, a_code, b_code) if from_orig else (r, b_code, a_code)
+            if not src_t:
+                info.config(text="Нечего переводить — поле пустое.")
+                return
+            info.config(text="Перевожу…")
+            for b_ in btns:
+                b_.config(state="disabled")
+
+            def work():
+                try:
+                    res = self.api.translate(src_t, f, to)
+                except Exception as e:
+                    res, err = None, str(e)
+                else:
+                    err = ""
+
+                def done():
+                    if not w.winfo_exists():
+                        return
+                    if res is None:
+                        info.config(text="Не получилось перевести: %s" % err)
+                        for b_ in btns:
+                            b_.config(state="normal")
+                        return
+                    if from_orig:
+                        store(o, res)
+                    else:
+                        store(res, r)
+                    w.destroy()
+                    threading.Thread(target=lambda: self.speak(res, to), daemon=True).start()
+                self.api.ui(done)
+            threading.Thread(target=work, daemon=True).start()
+        row = tk.Frame(w, bg=P["bg"]); row.pack(pady=10)
+        btns = [self.btn(row, "💾 Сохранить", "main", save, font=("Segoe UI", 11, "bold")),
+                self.btn(row, "↻ Оригинал → перевести заново", "deep", lambda: redo(True), font=("Segoe UI", 11, "bold")),
+                self.btn(row, "↻ Перевод → оригинал", "neutral", lambda: redo(False), font=("Segoe UI", 11, "bold"))]
+        for b_ in btns:
+            b_.pack(side="left", padx=4)
+        w.bind("<Escape>", lambda e: w.destroy())
+        w.after(100, lambda: (eo.focus_set() if eo.winfo_exists() else None))
 
     def clear(self):
         self.last = {"orig": "", "tr": "", "side": 0}
