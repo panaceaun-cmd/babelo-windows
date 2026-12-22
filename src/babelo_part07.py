@@ -61,6 +61,9 @@
         V.btn_update.pack(side="left", padx=4)
         Btn(bar, text="Обновить из файла…", command=self.update_from_file).pack(side="left", padx=4)
         Btn(bar, kind="blue", text="Проверить голос", command=self.test_voice).pack(side="left", padx=4)
+        lic = Flow(parent)                                          # лицензии — в самом низу настроек
+        lic.pack(fill="x", padx=8, pady=(14, 10))
+        Btn(lic, text="📜 Лицензии и источники", command=self.open_licenses).pack(side="left", padx=4)
         if dark:
             restyle(parent)
         enable_clipboard_all(parent, self.root)

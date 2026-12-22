@@ -1376,6 +1376,12 @@ class App:
             threading.Thread(target=ADBLOCK.load, daemon=True).start()
         self.root.protocol("WM_DELETE_WINDOW", self.hide_main)
         threading.Thread(target=self._hotkey, daemon=True).start()
+        if not self.autostart_launch:                              # обычный запуск: сразу главное меню 4 программ, а не окно Video Translation
+            try:
+                self.root.withdraw()
+            except Exception:
+                pass
+            self.root.after(300, self.show_launcher)
         self.root.after(50, self._poll)
 
     # --- безопасный вызов из любых потоков
