@@ -1457,6 +1457,58 @@ class App:
                 self.cur_dir = None
                 self.show_launcher()                              # первое F10 / программа закрыта крестиком: меню 4 программ
 
+    def diag_report(self):
+        import platform
+        rows = ["Super Translation Panacea — отчёт", "Версия: %s" % APP_VERSION, "Время: %s" % time.strftime("%d.%m.%Y %H:%M:%S"),
+                "Система: %s, Python %s, %s" % (platform.platform(), platform.python_version(), "exe" if getattr(sys, "frozen", False) else "исходники"),
+                "Папка данных: %s" % DATA, "Режим: %s" % ("офлайн" if CFG.get("offline") else "онлайн"),
+                "Модель речи: %s (готова: %s)" % (CFG.get("whisper"), self._safe(lambda: HUB.whisper_ready(CFG["whisper"]))),
+                "Перевод NLLB скачан: %s" % self._safe(HUB.translator_local),
+                "Выбрано в меню: %s; Subtitle Voice pid: %s; окна sv/st: %s/%s" % (self.cur_dir, self.sv_pid(), self.win_state("sv"), self.win_state("st")),
+                "Клавиша меню: %s" % CFG.get("menu_key"), "", "— последние строки журнала —"]
+        try:
+            with open(LOG_FILE, encoding="utf-8", errors="replace") as f:
+                rows += f.read().splitlines()[-120:]
+        except Exception as e:
+            rows.append("журнал недоступен: %s" % e)
+        for name in ("st_journal.txt", "sv_log.txt"):
+            p = os.path.join(DATA, name)
+            if os.path.exists(p):
+                rows += ["", "— %s —" % name]
+                with open(p, encoding="utf-8", errors="replace") as f:
+                    rows += f.read().splitlines()[-60:]
+        return "\n".join(rows)
+
+    def _safe(self, fn):
+        try:
+            return fn()
+        except Exception as e:
+            return "ошибка: %s" % e
+
+    def copy_diagnostics(self):
+        """Один клик: отчёт о версии, настройках и журнал — в буфер обмена и в файл; его можно вставить в чат."""
+        text = self.diag_report()
+        try:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(text)
+        except Exception:
+            pass
+        p = os.path.join(DATA, "diagnostics.txt")
+        try:
+            with open(p, "w", encoding="utf-8") as f:
+                f.write(text)
+        except Exception:
+            pass
+        self.set_status("Отчёт скопирован в буфер обмена: вставьте его в чат (Ctrl+V). Файл: %s" % p)
+
+    def open_glossary(self):
+        """Общий словарь: «не переводить» и свои замены — обычный текстовый файл в блокноте."""
+        from sv import glossary
+        try:
+            os.startfile(glossary.ensure())
+        except Exception:
+            subprocess.Popen(["notepad", glossary.ensure()])
+
     def pick_dir(self, name, fn):
         """Выбор программы в меню 4 программ: теперь F10 управляет именно ею."""
         self.cur_dir = name
@@ -1552,6 +1604,7 @@ class App:
                        "subs": lambda: self.pick_dir("subs", self.open_subtitle_voice), "settings": self.menu.toggle,
                        "restart": self.restart_program, "quit": self.full_close, "update": self.update_program,
                        "talk": lambda: self.pick_dir("talk", self.open_talk), "screen": lambda: self.pick_dir("screen", self.open_screen),
+                       "diag": self.copy_diagnostics, "gloss": self.open_glossary,
                        "mode": self.launcher_mode, "is_offline": lambda: bool(CFG.get("offline"))},
                       CFG.get("menu_key", "F10"), self.set_menu_key)
 

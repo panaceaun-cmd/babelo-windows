@@ -17,7 +17,7 @@ if os.name != "nt":
     print("Video Translation работает только в Windows")
     sys.exit(1)
 
-APP_VERSION = "2026-12-22.5"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
+APP_VERSION = "2026-12-22.6"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
 
 
 def _overlay_bootstrap():
@@ -736,6 +736,16 @@ class ModelHub:
         return os.path.exists(os.path.join(NLLB_DIR, "model.bin"))
 
     def translate_plain(self, text, src, tgt, local=False):
+        try:
+            from sv import glossary
+            masked, found = glossary.protect(text)
+        except Exception:
+            masked, found = text, {}
+        if found and src != tgt:                                  # общий словарь: «не переводить» и свои замены
+            return glossary.restore(self._translate_plain(masked, src, tgt, local), found)
+        return self._translate_plain(text, src, tgt, local)
+
+    def _translate_plain(self, text, src, tgt, local=False):
         r = None if local else self._online_tr(text, src, tgt)
         if r is not None:
             return r

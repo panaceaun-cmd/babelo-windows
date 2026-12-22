@@ -338,11 +338,14 @@ class Launcher:
         PillBtn(foot, "Закрыть (Esc)", self.close, "navy").pack(side="left", padx=10)
         acts = tk.Frame(self.win, bg=BG)
         acts.pack(pady=(0, 10))
-        for key, text, col in (("settings", "Настройки", "#27406e"), ("update", "⟳ Обновить программу", "#1f6b3a"), ("restart", "Перезапустить программу", "#7a5a12"),
-                               ("quit", "Полное закрытие программы", "#7a1f1f")):
+        acts2 = tk.Frame(self.win, bg=BG)
+        acts2.pack(pady=(0, 10))
+        for key, text, col, row in (("settings", "Настройки", "#27406e", acts), ("update", "⟳ Обновить программу", "#1f6b3a", acts),
+                                    ("gloss", "📖 Словарь", "#27406e", acts), ("diag", "🩺 Отчёт об ошибке", "#27406e", acts2),
+                                    ("restart", "Перезапустить программу", "#7a5a12", acts2), ("quit", "Полное закрытие программы", "#7a1f1f", acts2)):
             if key in self.actions:
                 kind = {"#27406e": "navy", "#1f6b3a": "green", "#7a1f1f": "red", "#7a5a12": "gold"}.get(col, "blue")
-                PillBtn(acts, text, lambda k=key: self.run_action(k), kind).pack(side="left", padx=6)
+                PillBtn(row, text, lambda k=key: self.run_action(k), kind).pack(side="left", padx=6)
 
     def _on_cfg(self, e):
         if e.widget is not self.win:
@@ -410,6 +413,13 @@ class Launcher:
             messagebox.showerror("Super Translation", "Не удалось открыть «%s»: %s" % (card["title"], e))
 
     def run_action(self, key):
+        if key in ("diag", "gloss"):                              # меню остаётся открытым, внизу короткое подтверждение
+            try:
+                self.actions[key]()
+                self.note.config(text="Отчёт скопирован — вставьте его в чат (Ctrl+V)" if key == "diag" else "Словарь открыт в блокноте")
+            except Exception as e:
+                self.note.config(text="Не удалось: %s" % e)
+            return
         self.close()
         try:
             self.actions[key]()
