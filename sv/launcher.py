@@ -103,7 +103,7 @@ def wide_button(card, name, w, h, hover=False):
         if not card["ready"]:
             pic = ImageEnhance.Brightness(pic).enhance(0.55)
         m = Image.new("L", (pw, ph), 0)
-        ImageDraw.Draw(m).rounded_rectangle((0, 0, pw - 1, ph - 1), 14 * S, fill=255)
+        ImageDraw.Draw(m).rounded_rectangle((0, 0, pw - 1, ph - 1), min(ph // 2, 30 * S), fill=255)
         bg.paste(pic, (pad, pad), m)
     tx = pad + pw + 22 * S
     title, sub = name
@@ -121,11 +121,93 @@ def wide_button(card, name, w, h, hover=False):
         d.rounded_rectangle((W - tw - 90 * S, pad, W - 50 * S, pad + 30 * S), 10 * S, fill=(0, 0, 0))
         d.text((W - 70 * S - tw / 2, pad + 15 * S), txt, font=f, fill=(255, 220, 90), anchor="mm")
     m = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(m).rounded_rectangle((0, 0, W - 1, H - 1), 22 * S, fill=255)
+    ImageDraw.Draw(m).rounded_rectangle((0, 0, W - 1, H - 1), min(H // 2, 44 * S), fill=255)
     out = Image.new("RGB", (W, H), (11, 21, 48))
     out.paste(bg, (0, 0), m)
-    ImageDraw.Draw(out).rounded_rectangle((1, 1, W - 2, H - 2), 22 * S, outline=(90, 160, 255) if hover else (50, 80, 140), width=3 * S)
+    ImageDraw.Draw(out).rounded_rectangle((1, 1, W - 2, H - 2), min(H // 2, 44 * S), outline=(90, 160, 255) if hover else (50, 80, 140), width=3 * S)
     return out.resize((w, h), Image.LANCZOS)
+
+
+_PILL = {"navy": ((70, 95, 200), (18, 32, 110), "#ffffff", (10, 20, 75)), "green": ((90, 215, 70), (25, 135, 25), "#ffffff", (15, 95, 15)),
+         "red": ((255, 100, 95), (190, 20, 30), "#ffffff", (125, 10, 20)), "blue": ((70, 140, 255), (10, 70, 190), "#ffffff", (8, 45, 130)),
+         "gold": ((255, 238, 110), (245, 180, 0), "#4a2a00", (170, 110, 0))}
+_PILL_CACHE = {}
+
+
+def pill_image(kind, w, h, hover=False, press=False):
+    """Скруглённая кнопка-«таблетка» с градиентом и бликом — тот же вид, что у кнопок Video Translation."""
+    key = (kind, w, h, hover, press)
+    if key in _PILL_CACHE:
+        return _PILL_CACHE[key]
+    from PIL import ImageChops
+    S = 3
+    top, bot, _, edge = _PILL[kind]
+    if hover:
+        top = tuple(min(255, c + 28) for c in top); bot = tuple(min(255, c + 22) for c in bot)
+    if press:
+        top, bot = bot, tuple(max(0, c - 25) for c in bot)
+    W, Hh = w * S, h * S
+    g = Image.new("RGB", (1, Hh))
+    for y in range(Hh):
+        t = y / (Hh - 1)
+        g.putpixel((0, y), tuple(int(top[i] + (bot[i] - top[i]) * t) for i in range(3)))
+    g = g.resize((W, Hh))
+    mask = Image.new("L", (W, Hh), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, W - 1, Hh - 1], radius=Hh // 2, fill=255)
+    img = Image.new("RGBA", (W, Hh), (0, 0, 0, 0))
+    img.paste(g, (0, 0), mask)
+    ImageDraw.Draw(img).rounded_rectangle([0, 0, W - 1, Hh - 1], radius=Hh // 2, outline=edge + (255,), width=S + 1)
+    gloss = Image.new("L", (W, Hh), 0)
+    ImageDraw.Draw(gloss).rounded_rectangle([S * 3, S * 2, W - S * 3, int(Hh * 0.48)], radius=Hh // 3, fill=70)
+    gloss = ImageChops.multiply(gloss, mask)
+    white = Image.new("RGBA", (W, Hh), (255, 255, 255, 0)); white.putalpha(gloss)
+    img.alpha_composite(white)
+    ph = ImageTk.PhotoImage(img.resize((w, h), Image.LANCZOS))
+    _PILL_CACHE[key] = ph
+    return ph
+
+
+class PillBtn(tk.Canvas):
+    def __init__(self, parent, text, command, kind="navy", bg=BG, h=36):
+        import tkinter.font as tkf
+        f = ("Segoe UI", 10, "bold")
+        try:
+            tw = tkf.Font(font=f).measure(text)
+        except Exception:
+            tw = 8 * len(text)
+        w = max(70, tw + 36)
+        super().__init__(parent, width=w, height=h, bg=bg, highlightthickness=0, bd=0, cursor="hand2")
+        self._a = (text, command, kind, w, h, f)
+        self._hover = self._press = False
+        self.bind("<Enter>", lambda e: self._set(True, False))
+        self.bind("<Leave>", lambda e: self._set(False, False))
+        self.bind("<ButtonPress-1>", lambda e: self._set(self._hover, True))
+        self.bind("<ButtonRelease-1>", self._up)
+        self._draw()
+
+    def set_text(self, text):
+        a = list(self._a); a[0] = text; self._a = tuple(a)
+        self.itemconfigure("t", text=text)
+
+    def _set(self, hv, pr):
+        self._hover, self._press = hv, pr
+        self._draw()
+
+    def _up(self, e):
+        was = self._press
+        self._set(self._hover, False)
+        if was and 0 <= e.x <= self.winfo_width() and 0 <= e.y <= self.winfo_height():
+            self._a[1]()
+
+    def _draw(self):
+        text, _, kind, w, h, f = self._a
+        self.delete("all")
+        try:
+            self._img = pill_image(kind, w, h, self._hover, self._press)
+            self.create_image(0, 0, image=self._img, anchor="nw")
+        except Exception:
+            self.create_rectangle(1, 1, w - 1, h - 1, fill="#27406e", outline="")
+        self.create_text(w // 2, h // 2 + (1 if self._press else 0), text=text, fill=_PILL[kind][2], font=f, tags="t")
 
 
 class Launcher:
@@ -193,8 +275,15 @@ class Launcher:
                 try:
                     im = Image.open(_asset(fname)).convert("RGB")
                     im = im.resize((int(mh * im.width / im.height), mh), Image.LANCZOS)
-                    self.mode_imgs[off] = ImageTk.PhotoImage(im)
-                    lb = tk.Label(fr, image=self.mode_imgs[off], bg=BG, bd=0)
+                    mk = Image.new("L", (im.width * 3, im.height * 3), 0)
+                    ImageDraw.Draw(mk).rounded_rectangle((0, 0, im.width * 3 - 1, im.height * 3 - 1), min(im.height, 40) * 3, fill=255)
+                    mk = mk.resize(im.size, Image.LANCZOS)
+                    im2 = Image.new("RGB", im.size, (11, 21, 48)); im2.paste(im, (0, 0), mk); im = im2
+                    act = im.copy()                                # выбранный режим: зелёное скруглённое кольцо
+                    ImageDraw.Draw(act).rounded_rectangle((1, 1, im.width - 2, im.height - 2), min(im.height, 40), outline=(46, 204, 113), width=5)
+                    self.mode_imgs[off] = (ImageTk.PhotoImage(im), ImageTk.PhotoImage(act))
+                    lb = tk.Label(fr, image=self.mode_imgs[off][0], bg=BG, bd=0)
+                    fr.lbl = lb
                 except Exception:
                     lb = tk.Label(fr, text=cap, bg="#1b2d57", fg=FG, padx=14, pady=24)
                 lb.pack()
@@ -208,21 +297,21 @@ class Launcher:
         foot.pack(pady=(6, 4))
         tk.Label(foot, text="Клавиша вызова меню:", bg=BG, fg=FG, font=("Segoe UI", 10)).pack(side="left", padx=(0, 6))
         self.hk = tk.StringVar(value=hotkey)
-        om = tk.OptionMenu(foot, self.hk, *HOTKEYS, command=self._hk_changed)
-        om.config(bg="#1b2d57", fg=FG, activebackground="#27406e", activeforeground=FG, highlightthickness=0, bd=0, width=4)
-        om["menu"].config(bg="#1b2d57", fg=FG)
-        om.pack(side="left")
+        hkm = tk.Menu(self.win, tearoff=0, bg="#1b2d57", fg=FG)
+        hb = PillBtn(foot, hotkey + " ▾", lambda: hkm.tk_popup(self.win.winfo_pointerx(), self.win.winfo_pointery()), "blue")
+        for k_ in HOTKEYS:
+            hkm.add_command(label=k_, command=lambda k=k_: (self.hk.set(k), hb.set_text(k + " ▾"), self._hk_changed(k)))
+        hb.pack(side="left")
         self.note = tk.Label(foot, text="", bg=BG, fg="#ffd86b", font=("Segoe UI", 10))
         self.note.pack(side="left", padx=10)
-        tk.Button(foot, text="Закрыть (Esc)", command=self.close, bg="#27406e", fg=FG, bd=0, padx=12, pady=4,
-                  activebackground="#3a5a96", activeforeground=FG).pack(side="left", padx=10)
+        PillBtn(foot, "Закрыть (Esc)", self.close, "navy").pack(side="left", padx=10)
         acts = tk.Frame(self.win, bg=BG)
         acts.pack(pady=(0, 10))
         for key, text, col in (("settings", "Настройки", "#27406e"), ("update", "⟳ Обновить программу", "#1f6b3a"), ("restart", "Перезапустить программу", "#7a5a12"),
                                ("quit", "Полное закрытие программы", "#7a1f1f")):
             if key in self.actions:
-                tk.Button(acts, text=text, command=lambda k=key: self.run_action(k), bg=col, fg=FG, bd=0, padx=14, pady=6,
-                          font=("Segoe UI", 10, "bold"), activebackground="#555", activeforeground=FG).pack(side="left", padx=6)
+                kind = {"#27406e": "navy", "#1f6b3a": "green", "#7a1f1f": "red", "#7a5a12": "gold"}.get(col, "blue")
+                PillBtn(acts, text, lambda k=key: self.run_action(k), kind).pack(side="left", padx=6)
         self.win.bind("<Escape>", lambda e: self.close())
         self.win.protocol("WM_DELETE_WINDOW", self.close)
         self.win.update_idletasks()
@@ -238,7 +327,10 @@ class Launcher:
         except Exception:
             off = False
         for o, fr in self.mode_frames.items():
-            fr.config(bg="#2ecc71" if o == off else BG)
+            try:
+                fr.lbl.config(image=self.mode_imgs[o][1 if o == off else 0])
+            except Exception:
+                fr.config(bg="#2ecc71" if o == off else BG)
 
     def set_mode(self, off):
         try:
