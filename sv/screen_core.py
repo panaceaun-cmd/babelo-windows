@@ -4150,6 +4150,9 @@ class App:
                         others = [b for b in analyze(img, tags, letters_only=False, mon=mon)
                                   if not any(_overlap_block(b, t) for t in blocks)]
                         self.shot_info[id(picture)] = (img, blocks, list(trs))
+                        with contextlib.suppress(Exception):
+                            from sv import history
+                            history.add("screen", "", getattr(self, "target", ""), " ".join(b.text for b in blocks), " ".join(trs))
                         frames.append((picture, mon, selection_units(blocks + others, layout=layout)))
                 else:      # just the text on the screen, in whatever language it is
                     for img, mon in shots:

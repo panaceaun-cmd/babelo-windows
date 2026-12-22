@@ -358,6 +358,11 @@ class TalkWindow:
 
     def set_result(self, orig, tr, side):
         self.last = {"orig": orig, "tr": tr, "side": side}
+        try:
+            from sv import history
+            history.add("talk", self.src if side == 0 else self.dst, self.dst if side == 0 else self.src, orig, tr)
+        except Exception:
+            pass
         self.api.ui(lambda: self.win.winfo_exists() and self.show_last())
 
     def listen(self, side):

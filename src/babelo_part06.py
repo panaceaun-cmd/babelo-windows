@@ -1412,12 +1412,13 @@ class App:
         self.hk_tid = ctypes.windll.kernel32.GetCurrentThreadId()
         vks = {"F6": 0x75, "F7": 0x76, "F8": 0x77, "F9": 0x78, "F10": 0x79, "F11": 0x7A, "F12": 0x7B}
         key = CFG.get("menu_key", "F10")
+        u.RegisterHotKey(None, 3, 0x4003, 0x54)                   # Ctrl+Alt+T: быстрый перевод выделенного текста
         if not u.RegisterHotKey(None, 1, 0x4000, vks.get(key, 0x79)):          # MOD_NOREPEAT; клавиша вызова меню (по умолчанию F10)
             self.ui(self.set_status, "Клавиша %s занята другой программой. Закройте её или выберите другую клавишу в меню Super Translation." % key)
             return
         while u.GetMessageW(ctypes.byref(msg), None, 0, 0) != 0:
             if msg.message == 0x0312:                             # WM_HOTKEY
-                self.ui(self.on_f10 if msg.wParam == 1 else self.on_esc)
+                self.ui({1: self.on_f10, 3: self.quick_translate}.get(msg.wParam, self.on_esc))
             elif msg.message == 0x8001:                           # включить Esc (пока идёт перевод)
                 u.RegisterHotKey(None, 2, 0x4000, 0x1B)
             elif msg.message == 0x8002:                           # вернуть Esc другим программам
@@ -1588,6 +1589,108 @@ class App:
         tk.Label(win, text="Оформление применяется сразу в открытых окнах; ScreenTranslator и Subtitle Voice, если уже запущены, "
                  "возьмут его при следующем открытии.", wraplength=470, justify="left", fg="#666").pack(anchor="w", **pad)
         ttk.Button(win, text="Готово", command=win.destroy).pack(pady=10)
+
+    def open_history(self):
+        from sv import history
+        try:
+            if getattr(self, "_hist", None) and self._hist.win.winfo_exists():
+                self._hist.reload()
+                self._hist.win.lift()
+                return
+        except Exception:
+            pass
+        def speak(text, lang):
+            com_init()
+            Tts().speak(text, lang if lang in LANGS else CFG["target"], threading.Event(), None)
+        self._hist = history.HistoryWindow(tk, self.root, speak)
+
+    def quick_translate(self):
+        """Ctrl+Alt+T: выделенный в любой программе текст копируется, переводится и показывается рядом с курсором."""
+        u = ctypes.windll.user32
+        for vk in (0x12, 0x54, 0x11):                             # отпустить Alt, T, Ctrl — клавиши ещё могут быть нажаты
+            u.keybd_event(vk, 0, 2, 0)
+        try:
+            self.root.clipboard_clear()
+        except Exception:
+            pass
+        time.sleep(0.05)
+        u.keybd_event(0x11, 0, 0, 0); u.keybd_event(0x43, 0, 0, 0); u.keybd_event(0x43, 0, 2, 0); u.keybd_event(0x11, 0, 2, 0)   # Ctrl+C
+        self.root.after(260, lambda: self.quick_translate_clip(from_hotkey=True))
+
+    def quick_translate_clip(self, from_hotkey=False):
+        try:
+            text = self.root.clipboard_get()
+        except Exception:
+            text = ""
+        text = (text or "").strip()
+        px, py = self.root.winfo_pointerx(), self.root.winfo_pointery()
+        if not text:
+            self.set_status("Быстрый перевод: выделите текст и нажмите Ctrl+Alt+T (или скопируйте текст и нажмите кнопку в меню)")
+            return
+        text = text[:3000]
+        tgt = CFG["target"]
+        src = CFG["source"]
+        if src == "auto" or src not in LANGS:
+            from sv import doctrans
+            src = doctrans.guess_language(text, LANGS) or "en"
+        win = tk.Toplevel(self.root)
+        win.title("Быстрый перевод")
+        win.attributes("-topmost", True)
+        sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
+        win.geometry("+%d+%d" % (max(0, min(px + 12, sw - 520)), max(0, min(py + 18, sh - 300))))
+        pal = theme_palette()
+        win.configure(bg=pal["bg"])
+        head = tk.Label(win, text="%s → %s" % (LANGS[src][0], LANGS[tgt][0]), bg=pal["bg"], fg=pal["dim"], font=("Segoe UI", 9))
+        head.pack(anchor="w", padx=10, pady=(8, 0))
+        orig = tk.Label(win, text=text[:300] + ("…" if len(text) > 300 else ""), bg=pal["bg"], fg=pal["dim"], wraplength=480, justify="left", font=("Segoe UI", 9))
+        orig.pack(anchor="w", padx=10)
+        box = tk.Text(win, width=60, height=6, wrap="word", font=("Segoe UI", 12), bg=pal["field"], fg=pal["fg"], relief="flat", padx=8, pady=6)
+        box.pack(padx=10, pady=6)
+        box.insert("1.0", "Перевожу…")
+        bar = tk.Frame(win, bg=pal["bg"])
+        bar.pack(pady=(0, 8))
+        result = {"t": ""}
+
+        def copy():
+            self.root.clipboard_clear()
+            self.root.clipboard_append(box.get("1.0", "end-1c"))
+
+        def say():
+            t = box.get("1.0", "end-1c")
+            threading.Thread(target=lambda: (com_init(), Tts().speak(t, tgt, threading.Event(), None)), daemon=True).start()
+
+        def paste():
+            copy()
+            win.destroy()
+            time.sleep(0.15)
+            u = ctypes.windll.user32
+            u.keybd_event(0x11, 0, 0, 0); u.keybd_event(0x56, 0, 0, 0); u.keybd_event(0x56, 0, 2, 0); u.keybd_event(0x11, 0, 2, 0)   # Ctrl+V
+
+        for txt, cmd in (("Копировать", copy), ("🔊 Озвучить", say), ("Вставить вместо оригинала", paste), ("✕", win.destroy)):
+            ttk.Button(bar, text=txt, command=cmd).pack(side="left", padx=3)
+        win.bind("<Escape>", lambda e: win.destroy())
+        win.focus_force()
+
+        def work():
+            try:
+                out = HUB.translate_plain(text, src, tgt) if src != tgt else text
+            except Exception as ex:
+                out = "Не удалось перевести: %s" % ex
+            else:
+                try:
+                    from sv import history
+                    history.add("quick", src, tgt, text, out)
+                except Exception:
+                    pass
+
+            def show():
+                try:
+                    box.delete("1.0", "end")
+                    box.insert("1.0", out)
+                except Exception:
+                    pass
+            self.root.after(0, show)
+        threading.Thread(target=work, daemon=True).start()
 
     def translate_file_dialog(self):
         """Перевод документа целиком (Word, PowerPoint, Excel, PDF, субтитры, текст) с сохранением оформления."""
@@ -1768,7 +1871,7 @@ class App:
                        "subs": lambda: self.pick_dir("subs", self.open_subtitle_voice), "settings": self.menu.toggle,
                        "restart": self.restart_program, "quit": self.full_close, "update": self.update_program,
                        "talk": lambda: self.pick_dir("talk", self.open_talk), "screen": lambda: self.pick_dir("screen", self.open_screen),
-                       "diag": self.copy_diagnostics, "gloss": self.open_glossary, "file": self.translate_file_dialog, "common": self.common_settings,
+                       "diag": self.copy_diagnostics, "gloss": self.open_glossary, "file": self.translate_file_dialog, "common": self.common_settings, "history": self.open_history, "quick": self.quick_translate_clip,
                        "mode": self.launcher_mode, "is_offline": lambda: bool(CFG.get("offline"))},
                       CFG.get("menu_key", "F10"), self.set_menu_key)
 
