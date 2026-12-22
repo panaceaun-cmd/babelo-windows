@@ -1501,6 +1501,82 @@ class App:
             pass
         self.set_status("Отчёт скопирован в буфер обмена: вставьте его в чат (Ctrl+V). Файл: %s" % p)
 
+    def translate_file_dialog(self):
+        """Перевод документа целиком (Word, PowerPoint, Excel, PDF, субтитры, текст) с сохранением оформления."""
+        from tkinter import filedialog, messagebox, ttk
+        from sv import doctrans
+        path = filedialog.askopenfilename(parent=self.root, title="Какой файл перевести?", filetypes=[
+            ("Документы", " ".join("*" + e for e in doctrans.EXTS)), ("Все файлы", "*.*")])
+        if not path:
+            return
+        ext = os.path.splitext(path)[1].lower()
+        if ext not in doctrans.EXTS:
+            messagebox.showwarning("Перевод файла", "Этот формат не поддерживается.\nПоддерживаются: " + ", ".join(doctrans.EXTS))
+            return
+        tgt = CFG["target"]
+        src = CFG["source"]
+        if src == "auto" or src not in LANGS:
+            src = doctrans.guess_language(doctrans.sample_text(path), LANGS) or "en"
+        if src == tgt:
+            messagebox.showinfo("Перевод файла", "Язык файла совпадает с языком перевода (%s). Выберите другой язык перевода." % LANGS[tgt][0])
+            return
+        base, e2 = os.path.splitext(path)
+        out = "%s.%s%s" % (base, tgt, e2)
+        total = doctrans.count_units(path)
+
+        def chunked(text):
+            parts, buf = [], ""
+            for sent in re.split(r"(?<=[.!?…])\s+", text):
+                if len(buf) + len(sent) > 2500 and buf:
+                    parts.append(buf)
+                    buf = ""
+                buf += (" " if buf else "") + sent
+            parts.append(buf)
+            return " ".join(HUB.translate_plain(p, src, tgt).strip() for p in parts if p.strip())
+
+        win = tk.Toplevel(self.root)
+        win.title("Перевод файла")
+        win.geometry("460x150+%d+%d" % (self.root.winfo_screenwidth() // 2 - 230, self.root.winfo_screenheight() // 3))
+        lbl = tk.Label(win, text="%s → %s\n%s" % (LANGS[src][0], LANGS[tgt][0], os.path.basename(path)), justify="left")
+        lbl.pack(anchor="w", padx=14, pady=(14, 6))
+        bar = ttk.Progressbar(win, maximum=total, length=430)
+        bar.pack(padx=14)
+        state = {"stop": False}
+        tr = doctrans.Translator(chunked, progress=lambda n: self.root.after(0, lambda: bar.config(value=min(n, total))))
+
+        def cancel():
+            state["stop"] = True
+            tr.stop = True
+            win.destroy()
+        ttk.Button(win, text="Отмена", command=cancel).pack(pady=10)
+        win.protocol("WM_DELETE_WINDOW", cancel)
+
+        def work():
+            try:
+                res = doctrans.translate_file(path, out, tr)
+                err = None
+            except InterruptedError:
+                return
+            except Exception as ex:
+                res, err = None, ex
+                log("translate_file: %r" % ex)
+
+            def done():
+                if state["stop"]:
+                    return
+                try:
+                    win.destroy()
+                except Exception:
+                    pass
+                if err:
+                    messagebox.showerror("Перевод файла", "Не удалось: %s" % err)
+                else:
+                    self.set_status("Файл переведён: %s" % res)
+                    if messagebox.askyesno("Перевод файла", "Готово:\n%s\n\nПоказать файл в папке?" % res):
+                        subprocess.Popen(["explorer", "/select,", os.path.normpath(res)])
+            self.root.after(0, done)
+        threading.Thread(target=work, daemon=True).start()
+
     def open_glossary(self):
         """Общий словарь: «не переводить» и свои замены — обычный текстовый файл в блокноте."""
         from sv import glossary
@@ -1604,7 +1680,7 @@ class App:
                        "subs": lambda: self.pick_dir("subs", self.open_subtitle_voice), "settings": self.menu.toggle,
                        "restart": self.restart_program, "quit": self.full_close, "update": self.update_program,
                        "talk": lambda: self.pick_dir("talk", self.open_talk), "screen": lambda: self.pick_dir("screen", self.open_screen),
-                       "diag": self.copy_diagnostics, "gloss": self.open_glossary,
+                       "diag": self.copy_diagnostics, "gloss": self.open_glossary, "file": self.translate_file_dialog,
                        "mode": self.launcher_mode, "is_offline": lambda: bool(CFG.get("offline"))},
                       CFG.get("menu_key", "F10"), self.set_menu_key)
 
