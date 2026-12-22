@@ -263,17 +263,27 @@ class Launcher:
         bw = W - 40
         self.imgs = {}
         self.banner_img = None
+        self.tm_img = None
         try:
-            bp = _asset("banner_main.png")
+            bp, tp = _asset("banner_only.png"), _asset("tm_black.png")
             if bp:
                 bim = Image.open(bp).convert("RGB")
-                nw = min(bw, int(hh * bim.width / bim.height))
-                bim = bim.resize((nw, int(nw * bim.height / bim.width)), Image.LANCZOS)
-                self.banner_img = ImageTk.PhotoImage(bim)
+                nw = int(hh * bim.width / bim.height)
+                self.banner_img = ImageTk.PhotoImage(bim.resize((nw, hh), Image.LANCZOS))
+            if tp:
+                tim = Image.open(tp).convert("RGB")
+                tw = int(min(W - 40 - (self.banner_img.width() if self.banner_img else 0) - 20, hh * 1.5 * tim.width / tim.height))
+                tw = max(60, tw)
+                self.tm_img = ImageTk.PhotoImage(tim.resize((tw, int(tw * tim.height / tim.width)), Image.LANCZOS))
         except Exception:
             self.banner_img = None
         if self.banner_img is not None:
-            tk.Label(self.win, image=self.banner_img, bg=BG, bd=0).pack(pady=(8, 2))
+            head = tk.Frame(self.win, bg="#000000", height=hh)           # чёрная шапка: торговая марка слева, баннер у правого края (у крестика)
+            head.pack(fill="x", pady=(0, 2))
+            head.pack_propagate(False)
+            tk.Label(head, image=self.banner_img, bg="#000000", bd=0).pack(side="right")
+            if self.tm_img is not None:
+                tk.Label(head, image=self.tm_img, bg="#000000", bd=0).pack(side="left", padx=(14, 0))
         else:
             tk.Label(self.win, text="SUPER TRANSLATION PANACEA", bg=BG, fg=FG, font=("Segoe UI", 17, "bold")).pack(pady=(12, 4))
         self.btns = {}
