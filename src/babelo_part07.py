@@ -335,7 +335,7 @@
 
     def download(self, whisper=True, then_start=False):
         if self.dl_thread is not None and self.dl_thread.is_alive():
-            self.set_status("Загрузка уже идёт — следите за полосой прогресса «Обновление: …%» над журналом.")
+            self.set_status("Загрузка уже идёт — следите за полосой прогресса над журналом.")
             return
         self.dl_cancel.clear()
         self.vbar(0)
