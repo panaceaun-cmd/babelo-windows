@@ -1306,6 +1306,8 @@ class App:
         self.subs = Subtitles(self.root)
         self.banner = Banner(self.root)
         self.menu = Menu(self)
+        self.cur_dir = None                                       # выбранное в меню 4 программ направление (None — ещё не выбрано)
+        self.video_closed = False
         self.hk_tid = None
         self.filesess = None
         self.starting = False
@@ -1444,16 +1446,82 @@ class App:
             self.restart_program()
         elif foreground_external_browser(self.browser.profile, self.browser.proc.pid if self.browser.proc else None):
             threading.Thread(target=self.external_flow, daemon=True).start()          # F10 в обычном браузере: перевести это видео
-        elif self.engine is not None or self.filesess is not None or self.starting:
-            self.menu.toggle()                                    # идёт перевод: меню этого направления (Video Translation)
-        elif self.talk_active():
-            self.open_talk()                                      # Talking Translator слушает/переводит: его окно на передний план
-        elif self.sv_active():
-            self.sv_show()                                        # Subtitle Voice озвучивает: его окно с кнопкой «Пауза и меню»
-        elif self.screen_active():
-            self.screen_toggle()                                  # ScreenTranslator запущен: F10 показывает его меню, ещё раз F10 — прячет
         else:
-            self.show_launcher()                                  # ничего не происходит: меню Super Translation (4 направления)
+            from sv import launcher
+            cur = launcher.Launcher.current
+            if cur is not None and cur.alive():
+                cur.close()                                       # меню 4 программ открыто, программа не выбрана: F10 прячет его
+            elif self.cur_dir and self.dir_alive(self.cur_dir):
+                self.dir_toggle(self.cur_dir)                     # 2-е F10: выбранная программа, 3-е F10: спрятать, 4-е: снова показать
+            else:
+                self.cur_dir = None
+                self.show_launcher()                              # первое F10 / программа закрыта крестиком: меню 4 программ
+
+    def pick_dir(self, name, fn):
+        """Выбор программы в меню 4 программ: теперь F10 управляет именно ею."""
+        self.cur_dir = name
+        if name == "video":
+            self.video_closed = False
+        fn()
+
+    def win_state(self, name):
+        try:
+            with open(os.path.join(DATA, "win_%s.txt" % name)) as f:
+                return f.read().strip()
+        except Exception:
+            return ""
+
+    def proc_alive(self, pid):
+        try:
+            import psutil
+            return psutil.pid_exists(int(pid))
+        except Exception:
+            return False
+
+    def sv_pid(self):
+        try:
+            with open(os.path.join(DATA, "sv_state.txt")) as f:
+                pid = int(f.read().split()[0])
+            return pid if self.proc_alive(pid) else 0
+        except Exception:
+            return 0
+
+    def dir_alive(self, d):
+        """Направление «в работе»: его окно открыто или спрятано по F10, либо оно что-то делает; закрыто крестиком и не работает — нет."""
+        if d == "video":
+            return (self.engine is not None or self.filesess is not None or self.starting) or not self.video_closed
+        if d == "talk":
+            return self.talk_active() or self.talk_exists()
+        if d == "subs":
+            return bool(self.sv_pid()) and (self.sv_active() or self.win_state("sv") != "closed")
+        if d == "screen":
+            return self.screen_active() and self.win_state("st") != "closed"
+        return False
+
+    def talk_exists(self):
+        try:
+            from sv import talk
+            return talk.exists()
+        except Exception:
+            return False
+
+    def dir_toggle(self, d):
+        if d == "video":
+            self.menu.toggle()
+        elif d == "talk":
+            from sv import talk
+            talk.toggle(self.root, self.talk_api())
+        elif d == "subs":
+            self.flag_file("sv_show.flag", "toggle")
+        elif d == "screen":
+            self.flag_file("st_toggle.flag", "toggle")
+
+    def flag_file(self, name, text):
+        try:
+            with open(os.path.join(DATA, name), "w") as f:
+                f.write(text)
+        except Exception as e:
+            log("%s: %s" % (name, e))
 
     # --- Super Translation: меню направлений и запуск Subtitle Voice
     def sv_active(self):
@@ -1479,8 +1547,11 @@ class App:
         if cur is not None and cur.alive():
             cur.close()                                           # повторное нажатие клавиши закрывает меню
             return
-        launcher.show(self.root, {"video": self.launcher_video, "subs": self.open_subtitle_voice, "settings": self.menu.toggle,
-                       "restart": self.restart_program, "quit": self.full_close, "update": self.update_program, "talk": self.open_talk, "screen": self.open_screen,
+        self.cur_dir = None
+        launcher.show(self.root, {"video": lambda: self.pick_dir("video", self.launcher_video),
+                       "subs": lambda: self.pick_dir("subs", self.open_subtitle_voice), "settings": self.menu.toggle,
+                       "restart": self.restart_program, "quit": self.full_close, "update": self.update_program,
+                       "talk": lambda: self.pick_dir("talk", self.open_talk), "screen": lambda: self.pick_dir("screen", self.open_screen),
                        "mode": self.launcher_mode, "is_offline": lambda: bool(CFG.get("offline"))},
                       CFG.get("menu_key", "F10"), self.set_menu_key)
 
@@ -1490,6 +1561,14 @@ class App:
             return talk.active()
         except Exception:
             return False
+
+    def talk_api(self):
+        import types
+        return types.SimpleNamespace(
+            cfg=CFG, langs=LANGS, save=save_settings, ui=self.ui, log=log, com_init=com_init, to16k=to16k, new_tts=Tts,
+            transcribe=lambda audio, lang: HUB.transcribe(audio, lang),
+            translate=lambda text, s, d: text if s == d else HUB.translate_plain(text, s, d),
+            back=self.show_launcher, show_main=self.show_main)
 
     def open_talk(self):
         """Talking Translator: окно «говорите — переводится и озвучивается» на общей базе (распознавание, перевод, голоса)."""
@@ -1529,6 +1608,9 @@ class App:
     def open_subtitle_voice(self):
         """Subtitle Voice: отдельный процесс той же программы на общей базе (модели, переводчик, голоса, языки)."""
         import subprocess
+        if self.sv_pid():                                         # уже запущен (спрятан в значок): просто показать окно
+            self.flag_file("sv_show.flag", "show")
+            return
         cmd = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, os.path.abspath(sys.argv[0])]
         env = dict(os.environ)
         env["BABELO_OVERLAY"] = "1"                               # модуль запускается из той же сборки, без подмены кода
@@ -1590,7 +1672,8 @@ class App:
         import subprocess
         p = getattr(self, "screen_proc", None)
         if p is not None and p.poll() is None:
-            self.set_status("ScreenTranslator уже работает: F8 — живой перевод, F9 — снимок экрана")
+            self.flag_file("st_toggle.flag", "show")                   # уже работает (окно спрятано): показать
+            self.set_status("ScreenTranslator: F8 — живой перевод, F9 — снимок экрана")
             return
         cmd = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, os.path.abspath(sys.argv[0])]
         env = dict(os.environ)
@@ -2107,6 +2190,8 @@ class App:
 
     # --- главное окно
     def hide_main(self):
+        if not (self.engine is not None or self.filesess is not None or self.starting):
+            self.video_closed = True                              # крестик у неработающего Video Translation: F10 снова даст меню 4 программ
         remember_geom("main", self.root)
         self.root.withdraw()
         if not self.hidden_note:

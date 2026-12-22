@@ -918,6 +918,29 @@ def active():
         return False
 
 
+def toggle(root, api):
+    """F10: окно Talking Translator показать / спрятать (крестик закрывает окно совсем)."""
+    cur = TalkWindow.current
+    try:
+        if cur is not None and cur.win.winfo_exists():
+            if cur.win.state() == "normal" and cur.win.winfo_viewable():
+                cur.win.withdraw()
+            else:
+                cur.win.deiconify(); cur.win.lift(); cur.win.focus_force()
+            return
+    except Exception:
+        pass
+    show(root, api)
+
+
+def exists():
+    cur = TalkWindow.current
+    try:
+        return bool(cur is not None and cur.win.winfo_exists())
+    except Exception:
+        return False
+
+
 def show(root, api):
     cur = TalkWindow.current
     if cur is not None:

@@ -3524,6 +3524,7 @@ class App:
         self._start_tray()
         if start_hidden and self.tray is not None:
             self.root.withdraw()
+        self.win_state("hidden" if (start_hidden and self.tray is not None) else "shown")
         self.banner = StatusBanner(self)
         self.root.after(50, self._poll)
         self.root.after(100, self._load_languages)
@@ -3856,13 +3857,21 @@ class App:
             self.status.set(tr("error_other", error=exc))
             self.autostart_var.set(autostart_enabled())
 
+    def win_state(self, v):
+        with contextlib.suppress(Exception):
+            d = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "Babelo"
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "win_st.txt").write_text(v)
+
     def hide_window(self):
+        self.win_state("closed")                      # крестик: F10 главной программы снова открывает меню 4 программ
         if self.tray is None:
             self.quit()
         else:
             self.root.withdraw()
 
     def show_window(self):
+        self.win_state("shown")
         self.root.deiconify()
         self.root.lift()
         with contextlib.suppress(Exception):
@@ -3944,10 +3953,15 @@ class App:
         flag = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "Babelo" / "st_toggle.flag"
         with contextlib.suppress(Exception):
             if flag.exists():
+                try:
+                    mode = flag.read_text().strip()
+                except Exception:
+                    mode = ""
                 flag.unlink()
-                if str(self.root.state()) in ("withdrawn", "iconic"):
+                if str(self.root.state()) in ("withdrawn", "iconic") or mode == "show":
                     self.show_window()
                 else:
+                    self.win_state("hidden")
                     self.root.withdraw()
 
     def _poll(self):

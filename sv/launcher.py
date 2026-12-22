@@ -26,6 +26,12 @@ def _menu_names():
         return None
 
 
+def _geom_path():
+    d = os.path.join(os.environ.get("LOCALAPPDATA", str(Path.home())), "Babelo")
+    os.makedirs(d, exist_ok=True)
+    return os.path.join(d, "launcher_geom.txt")
+
+
 def _asset(name):
     for base in (getattr(sys, "_MEIPASS", None), os.path.dirname(os.path.abspath(sys.executable)),
                  str(Path(__file__).resolve().parent / "assets")):
@@ -218,14 +224,39 @@ class Launcher:
         self.win = tk.Toplevel(root)
         self.win.title("Super Translation Panacea")
         self.win.configure(bg=BG)
-        self.win.resizable(False, False)
         try:
             self.win.attributes("-topmost", True)
         except Exception:
             pass
+        self.hotkey = hotkey
+        self.win.resizable(True, True)
+        self.win.minsize(420, 520)
         sw, sh = self.win.winfo_screenwidth(), self.win.winfo_screenheight()
-        W = max(480, min(sw - 40, 1700))                          # окно почти на всю ширину экрана
-        H = max(560, sh - 110)                                    # и на всю высоту без панели задач
+        W0, H0 = max(480, sw // 2), max(560, sh - 110)            # по умолчанию — правая половина экрана
+        x0, y0 = sw - W0, 0
+        try:                                                      # размер и место, которые выбрал пользователь
+            gw, gh, gx, gy = [int(v) for v in open(_geom_path()).read().split()]
+            if 420 <= gw <= sw and 520 <= gh <= sh:
+                W0, H0, x0, y0 = gw, gh, max(-50, min(gx, sw - 100)), max(0, min(gy, sh - 100))
+        except Exception:
+            pass
+        self.win.geometry("%dx%d+%d+%d" % (W0, H0, x0, y0))
+        self.win.update_idletasks()
+        self._size = (0, 0)
+        self._after = None
+        self._build(W0, H0)
+        self.win.bind("<Escape>", lambda e: self.close())
+        self.win.protocol("WM_DELETE_WINDOW", self.close)
+        self.win.bind("<Configure>", self._on_cfg)
+        self.win.after(300, lambda: self.win.attributes("-topmost", False))
+        self.win.focus_force()
+
+    def _build(self, W, H):
+        """Строит содержимое под текущий размер окна (вызывается и при изменении размера)."""
+        for w_ in list(self.win.winfo_children()):
+            w_.destroy()
+        self._size = (W, H)
+        actions, hotkey = self.actions, self.hotkey
         hh = int(max(70, min(150, H * 0.14)))                     # высота шапки с баннером
         foot_h = 120 + (150 if "mode" in actions else 0)
         ch = int(max(84, min(230, (H - hh - foot_h - 5 * 10) / 4)))
@@ -312,13 +343,34 @@ class Launcher:
             if key in self.actions:
                 kind = {"#27406e": "navy", "#1f6b3a": "green", "#7a1f1f": "red", "#7a5a12": "gold"}.get(col, "blue")
                 PillBtn(acts, text, lambda k=key: self.run_action(k), kind).pack(side="left", padx=6)
-        self.win.bind("<Escape>", lambda e: self.close())
-        self.win.protocol("WM_DELETE_WINDOW", self.close)
-        self.win.update_idletasks()
-        w, h = max(self.win.winfo_reqwidth(), W), self.win.winfo_reqheight()
-        self.win.geometry("%dx%d+%d+%d" % (w, h, max(0, (sw - w) // 2), max(0, (sh - h) // 3)))
-        self.win.after(300, lambda: self.win.attributes("-topmost", False))
-        self.win.focus_force()
+
+    def _on_cfg(self, e):
+        if e.widget is not self.win:
+            return
+        if self._after:
+            try:
+                self.win.after_cancel(self._after)
+            except Exception:
+                pass
+        self._after = self.win.after(350, self._settle)
+
+    def _settle(self):
+        """После изменения размера/места: перестроить кнопки под новый размер и запомнить окно."""
+        self._after = None
+        try:
+            W, H = self.win.winfo_width(), self.win.winfo_height()
+            if abs(W - self._size[0]) > 8 or abs(H - self._size[1]) > 8:
+                self._build(W, H)
+            self._save_geom()
+        except Exception:
+            pass
+
+    def _save_geom(self):
+        try:
+            with open(_geom_path(), "w") as f:
+                f.write("%d %d %d %d" % (self.win.winfo_width(), self.win.winfo_height(), self.win.winfo_x(), self.win.winfo_y()))
+        except Exception:
+            pass
 
     def paint_mode(self):
         """Выбранный режим обведён зелёной рамкой и помечен «●»."""
@@ -366,6 +418,7 @@ class Launcher:
             messagebox.showerror("Super Translation", str(e))
 
     def close(self):
+        self._save_geom()
         try:
             self.win.destroy()
         except Exception:

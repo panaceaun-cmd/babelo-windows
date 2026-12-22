@@ -594,6 +594,7 @@ class App(ExtrasMixin, AreasMixin, ProfilesMixin):
         """«Назад»: окно Subtitle Voice убирается, открывается меню с выбором 4 программ."""
         from sv import host
         threading.Thread(target=host.show_launcher, daemon=True).start()
+        self.win_state("closed")
         try:
             self.root.withdraw()
         except Exception:
@@ -612,8 +613,16 @@ class App(ExtrasMixin, AreasMixin, ProfilesMixin):
         try:
             p = self._state_path("sv_show.flag")
             if os.path.exists(p):
+                try:
+                    mode = open(p).read().strip()
+                except Exception:
+                    mode = ""
                 os.remove(p)
-                self.show_window()
+                if mode == "toggle" and self.root.state() == "normal" and self.root.winfo_viewable():
+                    self.win_state("hidden")                       # F10 ещё раз — спрятать окно
+                    self.root.withdraw()
+                else:
+                    self.show_window()
         except Exception:
             pass
 
@@ -738,6 +747,7 @@ class App(ExtrasMixin, AreasMixin, ProfilesMixin):
 
     def hide_to_tray(self):
         """Прячем окно: на панели задач кнопки нет, значок остаётся возле часов, F11 работает."""
+        self.win_state("closed")
         if self.tray is None:
             self.root.iconify()
             return
@@ -757,7 +767,16 @@ class App(ExtrasMixin, AreasMixin, ProfilesMixin):
                                "Чтобы просто спрятать окно, используйте крестик или «Свернуть»."):
             self.quit()
 
+    def win_state(self, v):
+        """Для главной программы: окно показано / спрятано по F10 / закрыто крестиком (тогда F10 снова даёт меню 4 программ)."""
+        try:
+            with open(self._state_path("win_sv.txt"), "w") as f:
+                f.write(v)
+        except Exception:
+            pass
+
     def show_window(self):
+        self.win_state("shown")
         self.root.deiconify()
         self.root.lift()
         self.root.attributes("-topmost", True)
