@@ -124,30 +124,33 @@ def _sherpa_keys():
             return set(json.loads(cache.read_text(encoding="utf-8")))
     except Exception:
         pass
-    try:
-        hdr = {"User-Agent": "SuperTranslation", "Accept": "application/vnd.github+json"}
-        with urllib.request.urlopen(urllib.request.Request(
-                "https://api.github.com/repos/k2-fsa/sherpa-onnx/releases/tags/tts-models", headers=hdr), timeout=30) as r:
-            rid = json.loads(r.read().decode("utf-8"))["id"]
-        keys, page = set(), 1
-        while page < 20:
+    hdr = {"User-Agent": "SuperTranslation", "Accept": "application/vnd.github+json"}
+    # сначала собственная копия голосов, потом оригинальный релиз sherpa-onnx
+    for repo, tag, prefix in (("panaceaun-cmd/babelo-windows", "models-v1", "k2-fsa__sherpa-onnx__tts-models__"),
+                              ("k2-fsa/sherpa-onnx", "tts-models", "")):
+        try:
             with urllib.request.urlopen(urllib.request.Request(
-                    "https://api.github.com/repos/k2-fsa/sherpa-onnx/releases/%d/assets?per_page=100&page=%d" % (rid, page),
-                    headers=hdr), timeout=30) as r:
-                items = json.loads(r.read().decode("utf-8"))
-            for it in items:
-                n = it.get("name", "")
-                if n.startswith("vits-piper-") and n.endswith(".tar.bz2"):
-                    keys.add(n[len("vits-piper-"):-len(".tar.bz2")])
-            if len(items) < 100:
-                break
-            page += 1
-        if keys:
-            DATA_DIR.mkdir(parents=True, exist_ok=True)
-            cache.write_text(json.dumps(sorted(keys)), encoding="utf-8")
-            return keys
-    except Exception as e:
-        log(f"Список общих нейроголосов не получен: {e}")
+                    "https://api.github.com/repos/%s/releases/tags/%s" % (repo, tag), headers=hdr), timeout=30) as r:
+                rid = json.loads(r.read().decode("utf-8"))["id"]
+            keys, page = set(), 1
+            while page < 20:
+                with urllib.request.urlopen(urllib.request.Request(
+                        "https://api.github.com/repos/%s/releases/%d/assets?per_page=100&page=%d" % (repo, rid, page),
+                        headers=hdr), timeout=30) as r:
+                    items = json.loads(r.read().decode("utf-8"))
+                for it in items:
+                    n = it.get("name", "")
+                    if n.startswith(prefix + "vits-piper-") and n.endswith(".tar.bz2"):
+                        keys.add(n[len(prefix + "vits-piper-"):-len(".tar.bz2")])
+                if len(items) < 100:
+                    break
+                page += 1
+            if keys:
+                DATA_DIR.mkdir(parents=True, exist_ok=True)
+                cache.write_text(json.dumps(sorted(keys)), encoding="utf-8")
+                return keys
+        except Exception as e:
+            log(f"Список общих нейроголосов ({repo}) не получен: {e}")
     return None
 
 

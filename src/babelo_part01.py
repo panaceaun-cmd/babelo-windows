@@ -17,7 +17,7 @@ if os.name != "nt":
     print("Video Translation работает только в Windows")
     sys.exit(1)
 
-APP_VERSION = "2026-12-22.10"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
+APP_VERSION = "2026-12-22.11"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
 
 
 def _overlay_bootstrap():
@@ -903,6 +903,11 @@ def download_neural(mid, progress, cancel):
         return
     os.makedirs(neural_root(), exist_ok=True)
     url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-%s.tar.bz2" % mid
+    try:                                                   # сначала своя копия, потом оригинал
+        from sv import mirror
+        url = mirror.pick([mirror.asset_url("k2-fsa/sherpa-onnx/tts-models", "vits-piper-%s.tar.bz2" % mid), url])
+    except Exception:
+        pass
     part = os.path.join(neural_root(), mid + ".tar.bz2.part")
     title = "Голос %s" % mid
     attempts = 0
