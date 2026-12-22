@@ -314,40 +314,75 @@ def ocr_image(img, lang_tags):
         if not engines:
             raise RuntimeError("Windows has no text recognition languages installed")
 
-        src = img.convert("RGB")
         limit = int(ocr.OcrEngine.max_image_dimension) or 10000
-        scale = 1.0
-        if max(src.size) > limit:
-            scale = limit / max(src.size)
-            src = src.resize((int(src.width * scale), int(src.height * scale)), Image.Resampling.LANCZOS)
-        r, g, b = src.split()
-        bgra = Image.merge("RGBA", (b, g, r, Image.new("L", src.size, 255))).tobytes()
-        writer = streams.DataWriter()
-        writer.write_bytes(bgra)
-        bitmap = imaging.SoftwareBitmap.create_copy_from_buffer(
-            writer.detach_buffer(), imaging.BitmapPixelFormat.BGRA8, src.width, src.height)
 
-        async def run(engine):
-            return await engine.recognize_async(bitmap)
+        def recognize(pic, zoom):
+            """One pass over the picture (zoom = how many times it was enlarged); all languages at once."""
+            src = pic.convert("RGB")
+            scale = zoom
+            if max(src.size) > limit:
+                scale = zoom * limit / max(src.size)
+                src = src.resize((max(1, int(img.width * scale)), max(1, int(img.height * scale))), Image.Resampling.LANCZOS)
+            r, g, b = src.split()
+            bgra = Image.merge("RGBA", (b, g, r, Image.new("L", src.size, 255))).tobytes()
+            writer = streams.DataWriter()
+            writer.write_bytes(bgra)
+            bitmap = imaging.SoftwareBitmap.create_copy_from_buffer(
+                writer.detach_buffer(), imaging.BitmapPixelFormat.BGRA8, src.width, src.height)
 
-        results = []
-        for script, engine in engines:
-            result = asyncio.run(run(engine))
-            lines = []
-            for ocr_line in result.lines:
-                words = []
-                for word in ocr_line.words:
-                    rc = word.bounding_rect
-                    words.append((word.text, rc.x / scale, rc.y / scale,
-                                  (rc.x + rc.width) / scale, (rc.y + rc.height) / scale))
-                lines.extend(split_line(words))
-            results.append((script, lines))
+            async def run_all():
+                return await asyncio.gather(*(engine.recognize_async(bitmap) for _s, engine in engines))
+
+            out = []
+            for (script, _e), result in zip(engines, asyncio.run(run_all())):
+                lines = []
+                for ocr_line in result.lines:
+                    words = []
+                    for word in ocr_line.words:
+                        rc = word.bounding_rect
+                        words.append((word.text, rc.x / scale, rc.y / scale,
+                                      (rc.x + rc.width) / scale, (rc.y + rc.height) / scale))
+                    lines.extend(split_line(words))
+                out.append((script, lines))
+            return out
+
+        results = recognize(img, 1.0)
+        zoom = small_text_zoom([ln for _s, lns in results for ln in lns])
+        if zoom > 1.0:        # small print: the recognizer reads it far better when the picture is enlarged
+            big = img.convert("RGB").resize((int(img.width * zoom), int(img.height * zoom)), Image.Resampling.LANCZOS)
+            big = enhance_for_ocr(big)
+            try:
+                again = recognize(big, zoom)
+                if sum(len(ln.text) for _s, lns in again for ln in lns) >= 0.95 * sum(len(ln.text) for _s, lns in results for ln in lns):
+                    results = again
+            except Exception:  # noqa: BLE001
+                pass
         return merge_ocr(results)
 
     with contextlib.suppress(Exception):
         import winrt  # one-time COM apartment init; harmless if the runtime already did it
         winrt.init_apartment(winrt.MTA)
     return _ocr_pool.submit(work).result()
+
+
+SMALL_TEXT_PX = 15        # lines lower than this are read again from an enlarged picture
+
+
+def small_text_zoom(lines):
+    """How much to enlarge the picture so the typical line becomes about 18 px high (1.0 — leave as is)."""
+    heights = sorted(ln.h for ln in lines if ln.text.strip())
+    if len(heights) < 3:
+        return 1.0
+    med = heights[len(heights) // 2]
+    if med >= SMALL_TEXT_PX:
+        return 1.0
+    return max(1.5, min(3.0, round(18.0 / med * 2) / 2))
+
+
+def enhance_for_ocr(pic):
+    """Slight sharpening after enlarging: thin strokes of small letters stay separate."""
+    from PIL import ImageFilter
+    return pic.filter(ImageFilter.UnsharpMask(radius=1.2, percent=70, threshold=2))
 
 
 ICON_CHARS = "=≡☰|•·›»>*"
@@ -2153,11 +2188,56 @@ LIVE_BOTTOM_BAND = 120   # px at the bottom of a monitor where live translations
                          # (taskbar, the status lines and input bars of apps)
 
 
+def align_lines(lines):
+    """Evens out OCR jitter: pieces of one row get the same top and bottom, and lines whose left edges are almost
+    equal (a column, a table, a list) get exactly the same left edge. Shifts are tiny (a few pixels) and the words
+    move with their line, so text lands on a straight grid."""
+    def shift(ln, dx=0.0, dy=0.0):
+        ln.x0 += dx
+        ln.x1 += dx
+        ln.y0 += dy
+        ln.y1 += dy
+        ln.words = [(t, a + dx, b + dy, c + dx, d + dy) for (t, a, b, c, d) in ln.words]
+
+    rows = []
+    for ln in sorted(lines, key=lambda l: (l.y0 + l.y1) / 2):
+        for row in rows:
+            ref = row[0]
+            tol = 0.3 * min(ref.h, ln.h)
+            if abs((ref.y0 + ref.y1) / 2 - (ln.y0 + ln.y1) / 2) <= tol and abs(ref.h - ln.h) <= 0.35 * max(ref.h, ln.h):
+                row.append(ln)
+                break
+        else:
+            rows.append([ln])
+    for row in rows:                      # one row — one baseline
+        if len(row) > 1:
+            top = sorted(l.y0 for l in row)[len(row) // 2]
+            bottom = sorted(l.y1 for l in row)[len(row) // 2]
+            for l in row:
+                dy = ((top + bottom) - (l.y0 + l.y1)) / 2
+                if abs(dy) <= 0.3 * l.h:
+                    shift(l, dy=dy)
+    cols = []
+    for ln in sorted(lines, key=lambda l: l.x0):     # one column — one left edge
+        for col in cols:
+            if abs(col[0].x0 - ln.x0) <= max(2.0, 0.25 * min(col[0].h, ln.h)):
+                col.append(ln)
+                break
+        else:
+            cols.append([ln])
+    for col in cols:
+        if len(col) > 1:
+            x = sorted(l.x0 for l in col)[len(col) // 2]
+            for l in col:
+                shift(l, dx=x - l.x0)
+    return lines
+
+
 def analyze(img, lang_tag, ocr=None, letters_only=True, mon=None, bottom_band=0):
     """OCR + grouping into paragraphs. letters_only: drop pieces without letters (numbers alone
     need no translation; for copying text everything is kept — phone numbers included).
     mon: the monitor the image comes from; text on the taskbar is left out."""
-    lines = [l for l in (ocr or ocr_image)(img, lang_tag) if l.text.strip()]
+    lines = align_lines([l for l in (ocr or ocr_image)(img, lang_tag) if l.text.strip()])
     blocks = group_blocks(lines)
     strips = taskbar_strips(mon)
     if strips:
@@ -3190,6 +3270,12 @@ class SelectionWindow:
                 c.create_line(units[ks[0]].x0, y, units[ks[-1]].x1, y, fill="#ff8c00", width=2)
         tk.Label(win, text=tr("overlay_hint"), bg="#16232c", fg="white", font=("Segoe UI", 9),
                  padx=8, pady=3).place(relx=1.0, rely=1.0, x=-10, y=-10, anchor="se")
+        self.info = None                      # (picture, blocks, texts) of this screen: filled in by the app, enables editing
+        from sv import st_editor
+        btn = tk.Label(win, text=st_editor.label(getattr(app, "ui_lang", "ru"))["edit_btn"], bg="#0b6b3a", fg="white",
+                       font=("Segoe UI", 10, "bold"), padx=12, pady=5, cursor="hand2")
+        btn.place(relx=1.0, rely=1.0, x=-10, y=-44, anchor="se")
+        btn.bind("<Button-1>", lambda e: self.edit())
         c.bind("<ButtonPress-1>", self.on_press)
         c.bind("<B1-Motion>", self.on_drag)
         c.bind("<ButtonRelease-1>", self.on_release)
@@ -3253,9 +3339,17 @@ class SelectionWindow:
         with contextlib.suppress(Exception):
             self.canvas.config(cursor="hand2" if self.item_at(e.x, e.y) else "xterm")
 
+    def edit(self):
+        if self.info is not None:
+            info = self.info
+            self.app.close_freeze()                # the editor window opens above everything
+            self.app.open_editor(info)
+
     def on_ctrl_key(self, e):
         code = getattr(e, "keycode", None)
-        if code == self.VK_A or str(getattr(e, "keysym", "")).lower() == "a":
+        if code == 69 or str(getattr(e, "keysym", "")).lower() == "e":
+            self.edit()
+        elif code == self.VK_A or str(getattr(e, "keysym", "")).lower() == "a":
             if self.units:
                 self.set_selection(0, len(self.units) - 1)
                 self.copy()
@@ -3498,6 +3592,7 @@ class App:
         self.events = queue.Queue()
         self.busy = False                 # an F9 snapshot is being prepared
         self.freeze = []                  # F9 result windows, one per monitor
+        self.shot_info = {}               # id(picture) -> (screenshot, blocks, texts) for the editor
         self.live = False
         self.live_windows = {}            # monitor key -> (window, label)
         self.live_photos = {}
@@ -4054,10 +4149,13 @@ class App:
                         picture = render_translation(img, blocks, trs, writer=writer, layout=layout)
                         others = [b for b in analyze(img, tags, letters_only=False, mon=mon)
                                   if not any(_overlap_block(b, t) for t in blocks)]
+                        self.shot_info[id(picture)] = (img, blocks, list(trs))
                         frames.append((picture, mon, selection_units(blocks + others, layout=layout)))
                 else:      # just the text on the screen, in whatever language it is
                     for img, mon in shots:
-                        frames.append((img, mon, selection_units(analyze(img, tags, letters_only=False, mon=mon))))
+                        found = analyze(img, tags, letters_only=False, mon=mon)
+                        self.shot_info[id(img)] = (img, found, [b.text for b in found])
+                        frames.append((img, mon, selection_units(found)))
                 return frames, None
             except Exception as exc:  # noqa: BLE001
                 log_error("F9 text recognition", type(exc), exc, exc.__traceback__)
@@ -4085,15 +4183,56 @@ class App:
         self.status.set(tr("found", count=count, seconds=f"{seconds:.1f}"))
         self.close_freeze()
         for picture, mon, units in frames:
-            self.freeze.append(SelectionWindow(self, picture, mon, units))
+            sel = SelectionWindow(self, picture, mon, units)
+            sel.info = self.shot_info.get(id(picture))
+            self.freeze.append(sel)
         if self.freeze:
             self.freeze[0].focus()
         self.refresh_banner()
+
+    def open_editor(self, info):
+        """Edit the recognised text and save it as TXT / Word / PDF / JPEG / PNG or send it; the text keeps its place and size."""
+        from sv import st_editor
+        img, blocks, texts = info
+        order = reading_order(blocks)
+        by_id = {id(b): t for b, t in zip(blocks, texts)}
+        texts = [by_id[id(b)] for b in order]
+        font_path = find_font_path()
+        src = img.convert("RGB")
+        items = []
+        for b in order:
+            box = (int(b.x0), int(b.y0), int(b.x1), int(b.y1))
+            bg, fg, busy = estimate_colors(src, box)
+            size = original_font_size(b, font_path)
+            lines = sorted(b.lines, key=lambda l: l.y0)
+            step = (lines[-1].y0 - lines[0].y0) / (len(lines) - 1) if len(lines) > 1 else size * 1.25
+            items.append({"x": b.x0, "y": b.y0 - max(0.0, (step - b.lines[0].h) / 2), "w": b.x1 - b.x0, "h": b.y1 - b.y0,
+                          "size_px": size, "line_h": max(step, size), "fg": fg, "bold": looks_bold(src, b, fg, bg, size, font_path)})
+        sizes = sorted({round(it["size_px"], 1) for it in items})            # near-equal sizes become one: table cells look even
+        groups, cur = [], []
+        for v in sizes:
+            if cur and v > cur[0] * 1.12:
+                groups.append(cur)
+                cur = []
+            cur.append(v)
+        if cur:
+            groups.append(cur)
+        for g in groups:
+            mid = g[len(g) // 2]
+            for it in items:
+                if round(it["size_px"], 1) in g:
+                    it["size_px"] = mid
+        writer = self.writer
+        render = lambda tx: render_translation(img, order, [t if t.strip() else " " for t in tx], writer=writer)
+        plate = lambda: render_translation(img, order, [" "] * len(order), writer=writer)
+        st_editor.EditorWindow(self.tk, self.root, getattr(self, "ui_lang", "ru"), items, texts, src.size, render, plate,
+                               clipboard_image=image_to_clipboard)
 
     def close_freeze(self):
         for item in self.freeze:
             item.close()
         self.freeze = []
+        self.shot_info = {}
         self.refresh_banner()
 
     def on_escape(self):
