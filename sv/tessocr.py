@@ -56,6 +56,11 @@ def download(code, progress=None):
     dest = user_data_dir()
     dest.mkdir(parents=True, exist_ok=True)
     url = f"https://github.com/tesseract-ocr/tessdata_fast/raw/main/{lang}.traineddata"
+    try:                                       # сначала собственная копия, потом оригинал
+        from sv import mirror
+        url = mirror.pick([mirror.asset_url("tesseract-ocr/tessdata_fast", f"{lang}.traineddata"), url])
+    except Exception:
+        pass
     tmp = dest / f"{lang}.traineddata.part"
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "SubtitleVoice"}), timeout=30) as r:

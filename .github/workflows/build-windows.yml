@@ -26,6 +26,9 @@ jobs:
           }
       - name: Install packages
         run: pip install -r requirements.txt
+      - name: Collect third-party license texts
+        shell: bash
+        run: python tools/gen_licenses.py sv/assets/THIRD_PARTY_LICENSES.txt
       - name: Set build number
         run: |
           (Get-Content babelo.py -Raw -Encoding UTF8) -replace 'APP_BUILD = 0 ', 'APP_BUILD = ${{ github.run_number }} ' | Set-Content babelo.py -Encoding UTF8 -NoNewline

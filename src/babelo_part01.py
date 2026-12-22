@@ -17,7 +17,7 @@ if os.name != "nt":
     print("Video Translation работает только в Windows")
     sys.exit(1)
 
-APP_VERSION = "2026-12-22.9"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
+APP_VERSION = "2026-12-22.10"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
 
 
 def _overlay_bootstrap():
@@ -304,14 +304,43 @@ def fmt_time(sec):
     return "%d мин %02d с" % (sec // 60, sec % 60) if sec >= 60 else "%d с" % sec
 
 def fetch_repo(repo, patterns, dest, title, progress, cancel):
-    """Скачивает файлы модели с huggingface.co: с докачкой, с прогрессом, без tqdm и без Xet (они у вас зависали)."""
+    """Сначала собственная копия модели (release models-v1), если её нет или она недоступна — оригинальный источник."""
+    try:
+        from sv import mirror
+        import fnmatch
+        man = mirror.manifest(repo)
+        if man:
+            files = [(f["name"], f["size"], mirror.BASE + f["asset"]) for f in man["files"] if any(fnmatch.fnmatch(f["name"], p) for p in patterns)]
+            if files:
+                try:
+                    _fetch_files(repo, files, dest, title + " [своя копия]", progress, cancel)
+                    return
+                except Cancelled:
+                    raise
+                except Exception as e:
+                    log("своя копия модели %s недоступна (%s) — беру оригинал" % (repo, str(e)[:100]))
+    except Cancelled:
+        raise
+    except Exception as e:
+        log("копия моделей: %s" % str(e)[:100])
+    _fetch_files(repo, None, dest, title, progress, cancel, patterns)
+
+
+def _fetch_files(repo, files, dest, title, progress, cancel, patterns=None):
+    """Скачивает файлы модели: с докачкой, с прогрессом, без tqdm и без Xet (они у вас зависали).
+    files — [(имя, размер, url)] своей копии; None — список берётся у huggingface.co."""
     import requests, fnmatch, urllib.parse
     headers = {"User-Agent": "Babelo/2"}
-    progress("%s: связываюсь с huggingface.co…" % title, None)
-    r = requests.get("https://huggingface.co/api/models/%s" % repo, params={"blobs": "true"}, headers=headers, timeout=30)
-    r.raise_for_status()
-    files = [(s["rfilename"], int(s.get("size") or 0)) for s in r.json().get("siblings", [])
-             if any(fnmatch.fnmatch(s["rfilename"], p) for p in patterns)]
+    urlmap = {}
+    if files is None:
+        progress("%s: связываюсь с huggingface.co…" % title, None)
+        r = requests.get("https://huggingface.co/api/models/%s" % repo, params={"blobs": "true"}, headers=headers, timeout=30)
+        r.raise_for_status()
+        files = [(s["rfilename"], int(s.get("size") or 0)) for s in r.json().get("siblings", [])
+                 if any(fnmatch.fnmatch(s["rfilename"], p) for p in patterns)]
+    else:
+        urlmap = {n: u for n, _s, u in files}
+        files = [(n, s) for n, s, _u in files]
     if not files:
         raise RuntimeError("в репозитории %s нет файлов модели" % repo)
     total = sum(sz for _, sz in files) or 1
@@ -334,7 +363,7 @@ def fetch_repo(repo, patterns, dest, title, progress, cancel):
                 hdr = dict(headers)
                 if have:
                     hdr["Range"] = "bytes=%d-" % have
-                url = "https://huggingface.co/%s/resolve/main/%s" % (repo, urllib.parse.quote(name))
+                url = urlmap.get(name) or "https://huggingface.co/%s/resolve/main/%s" % (repo, urllib.parse.quote(name))
                 with requests.get(url, headers=hdr, stream=True, timeout=(20, 40), allow_redirects=True) as resp:
                     if resp.status_code == 416:                      # докачивать нечего
                         break
@@ -1373,6 +1402,7 @@ def download_sep(progress, cancel):
         return
     os.makedirs(SEP_DIR, exist_ok=True)
     part = SEP_FILE + ".part"
+    sep_url_cache = []
     attempts = 0
     while True:
         if cancel.is_set():
@@ -1382,7 +1412,13 @@ def download_sep(progress, cancel):
             hdr = {"User-Agent": "VideoTranslation/2"}
             if have:
                 hdr["Range"] = "bytes=%d-" % have
-            with requests.get(SEP_URL, headers=hdr, stream=True, timeout=(20, 40), allow_redirects=True) as r:
+            if not sep_url_cache:
+                try:
+                    from sv import mirror
+                    sep_url_cache.append(mirror.pick([mirror.asset_url("StemSplitio/htdemucs-onnx", "htdemucs_fp16weights.onnx"), SEP_URL]))
+                except Exception:
+                    sep_url_cache.append(SEP_URL)
+            with requests.get(sep_url_cache[0], headers=hdr, stream=True, timeout=(20, 40), allow_redirects=True) as r:
                 if r.status_code == 416:
                     break
                 r.raise_for_status()

@@ -1590,6 +1590,24 @@ class App:
                  "возьмут его при следующем открытии.", wraplength=470, justify="left", fg="#666").pack(anchor="w", **pad)
         ttk.Button(win, text="Готово", command=win.destroy).pack(pady=10)
 
+    def open_licenses(self):
+        """Лицензии и источники: открывает NOTICES (кратко) и кладёт рядом полный THIRD_PARTY_LICENSES.txt."""
+        import shutil
+        from sv import launcher
+        d = os.path.join(DATA, "licenses")
+        os.makedirs(d, exist_ok=True)
+        first = None
+        for src, dst in (("NOTICES.md", "NOTICES.txt"), ("THIRD_PARTY_LICENSES.txt", "THIRD_PARTY_LICENSES.txt")):
+            try:
+                shutil.copyfile(launcher._asset(src), os.path.join(d, dst))
+                first = first or os.path.join(d, dst)
+            except Exception as e:
+                log("licenses %s: %s" % (src, e))
+        if first:
+            os.startfile(first)
+        else:
+            raise RuntimeError("файлы лицензий не найдены в этой сборке")
+
     def open_history(self):
         from sv import history
         try:
@@ -1871,7 +1889,7 @@ class App:
                        "subs": lambda: self.pick_dir("subs", self.open_subtitle_voice), "settings": self.menu.toggle,
                        "restart": self.restart_program, "quit": self.full_close, "update": self.update_program,
                        "talk": lambda: self.pick_dir("talk", self.open_talk), "screen": lambda: self.pick_dir("screen", self.open_screen),
-                       "diag": self.copy_diagnostics, "gloss": self.open_glossary, "file": self.translate_file_dialog, "common": self.common_settings, "history": self.open_history, "quick": self.quick_translate_clip,
+                       "diag": self.copy_diagnostics, "gloss": self.open_glossary, "file": self.translate_file_dialog, "common": self.common_settings, "history": self.open_history, "licenses": self.open_licenses, "quick": self.quick_translate_clip,
                        "mode": self.launcher_mode, "is_offline": lambda: bool(CFG.get("offline"))},
                       CFG.get("menu_key", "F10"), self.set_menu_key)
 

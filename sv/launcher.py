@@ -344,7 +344,7 @@ class Launcher:
         acts3.pack(pady=(0, 10))
         for key, text, col, row in (("common", "⚙ Общие настройки", "#27406e", acts), ("settings", "Настройки Video Translation", "#27406e", acts2), ("update", "⟳ Обновить программу", "#1f6b3a", acts),
                                     ("gloss", "📖 Словарь", "#27406e", acts), ("file", "📄 Перевести файл", "#1f6b3a", acts),
-                                    ("quick", "⚡ Перевод буфера", "#27406e", acts2), ("history", "🕘 Журнал", "#27406e", acts2), ("diag", "🩺 Отчёт об ошибке", "#27406e", acts2),
+                                    ("quick", "⚡ Перевод буфера", "#27406e", acts2), ("history", "🕘 Журнал", "#27406e", acts2), ("licenses", "📜 Лицензии", "#27406e", acts2), ("diag", "🩺 Отчёт об ошибке", "#27406e", acts2),
                                     ("restart", "Перезапустить программу", "#7a5a12", acts3), ("quit", "Полное закрытие программы", "#7a1f1f", acts3)):
             if key in self.actions:
                 kind = {"#27406e": "navy", "#1f6b3a": "green", "#7a1f1f": "red", "#7a5a12": "gold"}.get(col, "blue")

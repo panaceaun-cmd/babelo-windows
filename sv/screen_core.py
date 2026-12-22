@@ -764,7 +764,11 @@ def install_offline(progress=None, stop=None, opener=None):
             progress(max(0, state["done"]), total)
 
     for name, size, sha in MODEL_FILES:
-        download_file(MODEL_URL + name, MODEL_DIR / name, size, sha, step, stop, opener)
+        url = MODEL_URL + name
+        with contextlib.suppress(Exception):          # own copy first, original second
+            from sv import mirror
+            url = mirror.pick([mirror.asset_url("jncraton/m2m100_418M-ct2-int8", name), url])
+        download_file(url, MODEL_DIR / name, size, sha, step, stop, opener)
     if wheels:
         import shutil
         import zipfile

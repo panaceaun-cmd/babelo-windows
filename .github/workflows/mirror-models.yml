@@ -1,0 +1,35 @@
+name: mirror-models
+# Run by hand (Actions -> mirror-models -> Run workflow). Copies the free models into the release "models-v1" of this repository.
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "one slug (nllb, whisper-small, tessdata ...) or empty for all"
+        required: false
+        default: ""
+permissions:
+  contents: write
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view models-v1 -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create models-v1 -R "$GITHUB_REPOSITORY" --prerelease \
+            --title "Model mirror (models-v1)" \
+            --notes "Copies of free models used by Super Translation Panacea, kept here so the offline part works even if the original sources disappear. Licenses and sources: see NOTICES.md in the repository. This is a pre-release on purpose: the program updater ignores it."
+  mirror:
+    needs: prepare
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        slug: [whisper-tiny, whisper-base, whisper-small, whisper-medium, whisper-turbo, nllb, m2m100, htdemucs, tessdata]
+    steps:
+      - uses: actions/checkout@v4
+      - if: ${{ github.event.inputs.only == '' || github.event.inputs.only == matrix.slug }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/mirror_models.py ${{ matrix.slug }}
