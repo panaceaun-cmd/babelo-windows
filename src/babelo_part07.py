@@ -335,7 +335,7 @@
 
     def download(self, whisper=True, then_start=False):
         if self.dl_thread is not None and self.dl_thread.is_alive():
-            self.set_status("Загрузка уже идёт — следите за полосой ниже.")
+            self.set_status("Загрузка уже идёт — следите за полосой прогресса «Обновление: …%» над журналом.")
             return
         self.dl_cancel.clear()
         self.vbar(0)
@@ -359,7 +359,7 @@
                 self.ui(self.refresh_models_state)
         self.dl_thread = threading.Thread(target=run, daemon=True)
         self.dl_thread.start()
-        self.set_status("Загрузка моделей началась — прогресс на полосе ниже.")
+        self.set_status("Загрузка моделей началась — прогресс показан на полосе прогресса над журналом.")
 
     # --- обновления: новая версия ставится ПОВЕРХ старой, модели и настройки остаются
     def on_update_btn(self):
@@ -514,7 +514,7 @@
             self.check_updates(False)
             return
         if self.dl_thread is not None and self.dl_thread.is_alive():
-            self.set_status("Загрузка уже идёт — следите за полосой ниже.")
+            self.set_status("Загрузка уже идёт — следите за полосой прогресса «Обновление: …%» над журналом.")
             return
         build, asset = self.pending_update
         zip_path = os.path.join(tempfile.gettempdir(), "Video Translation-update-%d.zip" % build)
@@ -532,7 +532,7 @@
                 log(traceback.format_exc())
         self.dl_thread = threading.Thread(target=run, daemon=True)
         self.dl_thread.start()
-        self.set_status("Скачиваю обновление — прогресс на полосе ниже.")
+        self.set_status("Скачиваю обновление — прогресс показан на полосе прогресса над журналом.")
 
     def _finish_update(self, zip_path):
         try:
