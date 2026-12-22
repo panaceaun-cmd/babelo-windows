@@ -79,7 +79,11 @@ def sherpa(slug):
     for name, url in names[i::SHERPA_CHUNKS]:
         asset = "k2-fsa__sherpa-onnx__tts-models__" + name
         path = os.path.join(work, asset)
-        download(url, path)
+        try:
+            download(url, path)
+        except Exception as e:                       # one broken link must not stop the whole chunk
+            print("FAILED", name, e, flush=True)
+            continue
         if os.path.getsize(path) > 2 * 1024 ** 3 - 1:
             print("skip (over 2 GB):", name)
         else:
