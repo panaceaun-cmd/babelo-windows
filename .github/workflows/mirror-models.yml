@@ -26,10 +26,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        slug: [whisper-tiny, whisper-base, whisper-small, whisper-medium, whisper-turbo, nllb, m2m100, htdemucs, tessdata]
+        slug: [aw-tiny, aw-base, aw-small, aw-turbo, whisper-large-v3, sherpa-tts-0, sherpa-tts-1, sherpa-tts-2, sherpa-tts-3, sherpa-tts-4, sherpa-tts-5, sherpa-tts-6, sherpa-tts-7, sherpa-tts-8, sherpa-tts-9]
     steps:
       - uses: actions/checkout@v4
       - if: ${{ github.event.inputs.only == '' || github.event.inputs.only == matrix.slug }}
+        timeout-minutes: 350
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/mirror_models.py ${{ matrix.slug }}

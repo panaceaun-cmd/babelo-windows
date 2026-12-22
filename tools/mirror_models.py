@@ -25,7 +25,15 @@ ITEMS = {
     "m2m100": ("hf", "jncraton/m2m100_418M-ct2-int8", ["*"], "7c1b2620a4e58dacecbd8bf89cfd6da7eb9eb7b0"),
     "htdemucs": ("hf", "StemSplitio/htdemucs-onnx", ["htdemucs_fp16weights.onnx"], "main"),
     "tessdata": ("git", "tesseract-ocr/tessdata_fast", ["*.traineddata"], "main"),
+    # Android Whisper (sherpa-onnx format)
+    "aw-tiny": ("hf", "csukuangfj/sherpa-onnx-whisper-tiny", ["tiny-encoder.int8.onnx", "tiny-decoder.int8.onnx", "tiny-tokens.txt"], "main"),
+    "aw-base": ("hf", "csukuangfj/sherpa-onnx-whisper-base", ["base-encoder.int8.onnx", "base-decoder.int8.onnx", "base-tokens.txt"], "main"),
+    "aw-small": ("hf", "csukuangfj/sherpa-onnx-whisper-small", ["small-encoder.int8.onnx", "small-decoder.int8.onnx", "small-tokens.txt"], "main"),
+    "aw-turbo": ("hf", "csukuangfj/sherpa-onnx-whisper-turbo", ["turbo-encoder.int8.onnx", "turbo-decoder.int8.onnx", "turbo-tokens.txt"], "main"),
+    # 3 GB: GitHub accepts files up to 2 GB, so model.bin is uploaded in two parts (join: copy /b model.bin.part1+model.bin.part2 model.bin)
+    "whisper-large-v3": ("hf", "Systran/faster-whisper-large-v3", WH, "main"),
 }
+SHERPA_CHUNKS = 10      # voices: slug sherpa-tts-<i> takes every 10th archive of the list
 
 
 def run(*cmd, **kw):
@@ -50,7 +58,40 @@ def sha256(path):
     return h.hexdigest()
 
 
+def sherpa(slug):
+    """All vits-piper-*.tar.bz2 voice archives of k2-fsa/sherpa-onnx (release tts-models) — slug sherpa-tts-<i>."""
+    i = int(slug.rsplit("-", 1)[1])
+    names, page = [], 1
+    while True:
+        out = subprocess.run(["gh", "api", "repos/k2-fsa/sherpa-onnx/releases/tags/tts-models"], capture_output=True, text=True, check=True).stdout
+        rid = json.loads(out)["id"]
+        break
+    while True:
+        out = subprocess.run(["gh", "api", "repos/k2-fsa/sherpa-onnx/releases/%d/assets?per_page=100&page=%d" % (rid, page)],
+                             capture_output=True, text=True, check=True).stdout
+        data = json.loads(out)
+        if not data:
+            break
+        names += [(a["name"], a["browser_download_url"]) for a in data if a["name"].startswith("vits-piper-") and a["name"].endswith(".tar.bz2")]
+        page += 1
+    names.sort()
+    work = tempfile.mkdtemp()
+    for name, url in names[i::SHERPA_CHUNKS]:
+        asset = "k2-fsa__sherpa-onnx__tts-models__" + name
+        path = os.path.join(work, asset)
+        download(url, path)
+        if os.path.getsize(path) > 2 * 1024 ** 3 - 1:
+            print("skip (over 2 GB):", name)
+        else:
+            run("gh", "release", "upload", TAG, path, "--clobber", "-R", REPO)
+            print("uploaded", asset, os.path.getsize(path), flush=True)
+        os.remove(path)
+    print("done chunk", i, "of", len(names), "archives total")
+
+
 def main(slug):
+    if slug.startswith("sherpa-tts-"):
+        return sherpa(slug)
     kind, repo, patterns, rev = ITEMS[slug]
     work = tempfile.mkdtemp()
     prefix = repo.replace("/", "__") + "__"
@@ -81,7 +122,20 @@ def main(slug):
         if path != final:
             os.replace(path, final) if os.path.dirname(path) == work else __import__("shutil").copy(path, final)
         if os.path.getsize(final) > 2 * 1024 ** 3 - 1:
-            raise SystemExit("file %s is over 2 GB (GitHub limit)" % asset)
+            digest, size = sha256(final), os.path.getsize(final)
+            run("split", "-b", "1500M", "-d", "-a", "1", "--additional-suffix=", final, final + ".part")
+            parts = sorted(x for x in os.listdir(work) if x.startswith(asset + ".part"))
+            for k, x in enumerate(parts, 1):
+                os.replace(os.path.join(work, x), os.path.join(work, asset + ".part%d" % k))
+            parts = ["%s.part%d" % (asset, k) for k in range(1, len(parts) + 1)]
+            for x in parts:
+                run("gh", "release", "upload", TAG, os.path.join(work, x), "--clobber", "-R", REPO)
+            out.append({"name": name, "size": size, "asset": None, "parts": parts, "sha256": digest})
+            print("uploaded in parts", parts, flush=True)
+            os.remove(final)
+            for x in parts:
+                os.remove(os.path.join(work, x))
+            continue
         run("gh", "release", "upload", TAG, final, "--clobber", "-R", REPO)
         out.append({"name": name, "size": os.path.getsize(final), "asset": asset, "sha256": sha256(final)})
         print("uploaded", asset, out[-1]["size"], flush=True)
