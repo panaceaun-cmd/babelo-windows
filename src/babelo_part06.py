@@ -1501,6 +1501,94 @@ class App:
             pass
         self.set_status("Отчёт скопирован в буфер обмена: вставьте его в чат (Ctrl+V). Файл: %s" % p)
 
+    COMMON_LOOKS = [  # название, тема Video Translation, стиль Subtitle Voice / ScreenTranslator (индекс = стиль Talking Translator)
+        ("Зелёный неон (как на баннере)", "emerald", "forest"), ("Синий", "ocean", "ocean"), ("Фиолетовый", "violet", "violet"),
+        ("Оранжевый / закат", "sunset", "sunset"), ("Графит (классика)", "graphite", "banner")]
+
+    def apply_common_look(self, idx, dark):
+        """Один выбор оформления для всех программ: Video Translation, Talking Translator, Subtitle Voice, ScreenTranslator."""
+        _name, theme, svstyle = self.COMMON_LOOKS[idx]
+        CFG["style"], CFG["theme"], CFG["dark"] = idx, theme, bool(dark)
+        save_settings()
+        try:
+            apply_theme(self.root)
+        except Exception as e:
+            log("apply_theme: %r" % e)
+        try:
+            from sv import config as svcfg
+            c = svcfg.Config.load()
+            c["ui_style"], c["ui_dark"] = svstyle, bool(dark)
+            c.save()
+        except Exception as e:
+            log("sv look: %r" % e)
+        try:
+            from sv import talk
+            cur = talk.TalkWindow.current
+            if cur is not None and cur.win.winfo_exists():
+                cur.apply_look(idx, bool(dark))
+        except Exception as e:
+            log("talk look: %r" % e)
+
+    def common_settings(self):
+        """Один экран настроек для всех четырёх программ."""
+        if getattr(self, "_common", None):
+            try:
+                if self._common.winfo_exists():
+                    self._common.lift()
+                    return
+            except Exception:
+                pass
+        win = self._common = tk.Toplevel(self.root)
+        win.title("Общие настройки — для всех программ")
+        win.geometry("+%d+%d" % (self.root.winfo_screenwidth() // 2 - 260, 90))
+        win.attributes("-topmost", True)
+        pad = {"padx": 14, "pady": 4}
+        names = [LANGS[k][0] for k in LANGS]
+        keys = list(LANGS)
+        tk.Label(win, text="Языки (для всех программ)", font=("Segoe UI", 11, "bold")).pack(anchor="w", **pad)
+        row = tk.Frame(win)
+        row.pack(anchor="w", **pad)
+        tk.Label(row, text="Язык оригинала:").grid(row=0, column=0, sticky="w")
+        sv_src = tk.StringVar(value="Определять автоматически" if CFG["source"] == "auto" else LANGS[CFG["source"]][0])
+        cb1 = ttk.Combobox(row, textvariable=sv_src, values=["Определять автоматически"] + names, state="readonly", width=28)
+        cb1.grid(row=0, column=1, padx=8, pady=2)
+        tk.Label(row, text="Язык перевода:").grid(row=1, column=0, sticky="w")
+        sv_tgt = tk.StringVar(value=LANGS[CFG["target"]][0])
+        cb2 = ttk.Combobox(row, textvariable=sv_tgt, values=names, state="readonly", width=28)
+        cb2.grid(row=1, column=1, padx=8, pady=2)
+
+        def langs_changed(_e=None):
+            CFG["source"] = "auto" if cb1.current() == 0 else keys[cb1.current() - 1]
+            CFG["target"] = keys[cb2.current()]
+            save_settings()
+        cb1.bind("<<ComboboxSelected>>", langs_changed)
+        cb2.bind("<<ComboboxSelected>>", langs_changed)
+
+        tk.Label(win, text="Режим перевода", font=("Segoe UI", 11, "bold")).pack(anchor="w", **pad)
+        off = tk.BooleanVar(value=bool(CFG.get("offline")))
+        r = tk.Frame(win)
+        r.pack(anchor="w", **pad)
+        for val, txt in ((False, "Онлайн (интернет, ничего скачивать не нужно)"), (True, "Офлайн (без интернета, нужны модели)")):
+            tk.Radiobutton(r, text=txt, variable=off, value=val, command=lambda: self.launcher_mode(bool(off.get()))).pack(anchor="w")
+
+        tk.Label(win, text="Оформление", font=("Segoe UI", 11, "bold")).pack(anchor="w", **pad)
+        style = tk.IntVar(value=min(int(CFG.get("style", 0) or 0), len(self.COMMON_LOOKS) - 1))
+        dark = tk.BooleanVar(value=bool(CFG.get("dark", True)))
+        s = tk.Frame(win)
+        s.pack(anchor="w", **pad)
+        for i, (name, _t, _s) in enumerate(self.COMMON_LOOKS):
+            tk.Radiobutton(s, text=name, variable=style, value=i, command=lambda: self.apply_common_look(style.get(), dark.get())).pack(anchor="w")
+        tk.Checkbutton(win, text="Тёмный режим", variable=dark, command=lambda: self.apply_common_look(style.get(), dark.get())).pack(anchor="w", **pad)
+
+        tk.Label(win, text="Клавиша вызова меню", font=("Segoe UI", 11, "bold")).pack(anchor="w", **pad)
+        hk = tk.StringVar(value=CFG.get("menu_key", "F10"))
+        ttk.Combobox(win, textvariable=hk, values=["F6", "F7", "F10", "F11", "F12"], state="readonly", width=8).pack(anchor="w", **pad)
+        win.children[list(win.children)[-1]].bind("<<ComboboxSelected>>", lambda e: self.set_menu_key(hk.get()))
+
+        tk.Label(win, text="Оформление применяется сразу в открытых окнах; ScreenTranslator и Subtitle Voice, если уже запущены, "
+                 "возьмут его при следующем открытии.", wraplength=470, justify="left", fg="#666").pack(anchor="w", **pad)
+        ttk.Button(win, text="Готово", command=win.destroy).pack(pady=10)
+
     def translate_file_dialog(self):
         """Перевод документа целиком (Word, PowerPoint, Excel, PDF, субтитры, текст) с сохранением оформления."""
         from tkinter import filedialog, messagebox, ttk
@@ -1680,7 +1768,7 @@ class App:
                        "subs": lambda: self.pick_dir("subs", self.open_subtitle_voice), "settings": self.menu.toggle,
                        "restart": self.restart_program, "quit": self.full_close, "update": self.update_program,
                        "talk": lambda: self.pick_dir("talk", self.open_talk), "screen": lambda: self.pick_dir("screen", self.open_screen),
-                       "diag": self.copy_diagnostics, "gloss": self.open_glossary, "file": self.translate_file_dialog,
+                       "diag": self.copy_diagnostics, "gloss": self.open_glossary, "file": self.translate_file_dialog, "common": self.common_settings,
                        "mode": self.launcher_mode, "is_offline": lambda: bool(CFG.get("offline"))},
                       CFG.get("menu_key", "F10"), self.set_menu_key)
 

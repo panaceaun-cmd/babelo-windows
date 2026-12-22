@@ -339,10 +339,12 @@ class Launcher:
         acts = tk.Frame(self.win, bg=BG)
         acts.pack(pady=(0, 10))
         acts2 = tk.Frame(self.win, bg=BG)
-        acts2.pack(pady=(0, 10))
-        for key, text, col, row in (("settings", "Настройки", "#27406e", acts), ("update", "⟳ Обновить программу", "#1f6b3a", acts),
+        acts2.pack(pady=(0, 6))
+        acts3 = tk.Frame(self.win, bg=BG)
+        acts3.pack(pady=(0, 10))
+        for key, text, col, row in (("common", "⚙ Общие настройки", "#27406e", acts), ("settings", "Настройки Video Translation", "#27406e", acts2), ("update", "⟳ Обновить программу", "#1f6b3a", acts),
                                     ("gloss", "📖 Словарь", "#27406e", acts), ("file", "📄 Перевести файл", "#1f6b3a", acts), ("diag", "🩺 Отчёт об ошибке", "#27406e", acts2),
-                                    ("restart", "Перезапустить программу", "#7a5a12", acts2), ("quit", "Полное закрытие программы", "#7a1f1f", acts2)):
+                                    ("restart", "Перезапустить программу", "#7a5a12", acts3), ("quit", "Полное закрытие программы", "#7a1f1f", acts3)):
             if key in self.actions:
                 kind = {"#27406e": "navy", "#1f6b3a": "green", "#7a1f1f": "red", "#7a5a12": "gold"}.get(col, "blue")
                 PillBtn(row, text, lambda k=key: self.run_action(k), kind).pack(side="left", padx=6)
