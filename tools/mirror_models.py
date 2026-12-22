@@ -123,11 +123,12 @@ def main(slug):
             os.replace(path, final) if os.path.dirname(path) == work else __import__("shutil").copy(path, final)
         if os.path.getsize(final) > 2 * 1024 ** 3 - 1:
             digest, size = sha256(final), os.path.getsize(final)
-            run("split", "-b", "1500M", "-d", "-a", "1", "--additional-suffix=", final, final + ".part")
-            parts = sorted(x for x in os.listdir(work) if x.startswith(asset + ".part"))
-            for k, x in enumerate(parts, 1):
+            run("split", "-b", "1500M", "-d", "-a", "1", final, final + ".piece")
+            pieces = sorted(x for x in os.listdir(work) if x.startswith(asset + ".piece"))
+            parts = []
+            for k, x in enumerate(pieces, 1):
                 os.replace(os.path.join(work, x), os.path.join(work, asset + ".part%d" % k))
-            parts = ["%s.part%d" % (asset, k) for k in range(1, len(parts) + 1)]
+                parts.append("%s.part%d" % (asset, k))
             for x in parts:
                 run("gh", "release", "upload", TAG, os.path.join(work, x), "--clobber", "-R", REPO)
             out.append({"name": name, "size": size, "asset": None, "parts": parts, "sha256": digest})
