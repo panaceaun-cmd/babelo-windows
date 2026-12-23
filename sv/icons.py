@@ -26,7 +26,9 @@ def _path(name):
 
 def photo(name, h=22, w=None):
     """Картинка заданной высоты (PhotoImage); None, если не получилось."""
-    key = (name, h, w)
+    import tkinter as tk
+    root = getattr(tk, "_default_root", None)
+    key = (name, h, w, id(root))                           # картинки принадлежат своему окну Tk: у нового окна — новые
     if key in _cache:
         return _cache[key]
     ph = None
@@ -37,7 +39,7 @@ def photo(name, h=22, w=None):
             im = Image.open(p).convert("RGBA")
             if w is None:
                 w = max(1, round(im.width * h / im.height))
-            ph = ImageTk.PhotoImage(im.resize((w, h), Image.LANCZOS))
+            ph = ImageTk.PhotoImage(im.resize((w, h), Image.LANCZOS), master=root)
     except Exception:
         ph = None
     _cache[key] = ph
