@@ -282,7 +282,7 @@ class TalkWindow:
         # верхняя полоса: общие кнопки (значки из набора пользователя)
         tools = tk.Frame(self.win, bg=P["bg"]); tools.pack(fill="x", padx=8, pady=(6, 0))
         self.icon_btn(tools, "back", self.back, 40, lambda: self.btn(tools, "◀ Назад", "neutral", self.back, pady=3)).pack(side="left", padx=4)
-        for name, cmd in (("star", self.fav), ("doc", self.copy_last), ("history", self.history), ("info", self.open_lecture), ("mic", self.open_dictaphone)):
+        for name, cmd in (("star", self.fav), ("doc", self.copy_last), ("history", self.history), ("cap", self.open_lecture), ("mic", self.open_dictaphone)):
             self.icon_btn(tools, name, cmd, 44).pack(side="left", padx=3)
         self.icon_btn(tools, "gear", self.menu, 44).pack(side="right", padx=4)
         self.text_icon_btn(tools, "Очистить", "broom", "neutral", self.clear).pack(side="right", padx=4)

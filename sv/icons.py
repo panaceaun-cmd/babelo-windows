@@ -10,7 +10,7 @@ GLYPHS = {
     "🕘": "history", "⚡": "star", "🩺": "info", "ℹ": "info", "✖": "close", "✕": "close", "✔": "check", "✅": "check",
     "▶": "play", "⏯": "play", "⏸": "pause", "■": "stop", "⏹": "stop", "●": "record", "➕": "docadd",
     "🗑": "broom", "🧹": "broom", "📂": "folder", "📁": "folder", "⛶": "expand", "🎯": "expand", "📸": "expand",
-    "🔊": "volume", "🗣": "volume", "🎙": "mic", "🎤": "mic", "🎧": "speaker", "🌐": "globe", "❓": "help",
+    "🔊": "volume", "🗣": "volume", "🎙": "mic", "🎤": "mic", "🎓": "cap", "🎧": "speaker", "🌐": "globe", "❓": "help",
 }
 _cache = {}
 _gens = [0]
