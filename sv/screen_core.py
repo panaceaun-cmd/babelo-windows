@@ -3581,23 +3581,39 @@ class PillBtn(_CanvasBase):
     config = configure
 
 
-def compose_header(ban0, W, state="normal", label="Photo", HH=108, CW=104, CH=92):
-    """Шапка ScreenTranslator одной картинкой: марка и баннер слева, справа большая кнопка с фотоаппаратом
-    на том же синем фоне. Возвращает (картинка RGB шириной W, прямоугольник кнопки (x0, y0, x1, y1))."""
+def compose_header(ban0, W, state="normal", label="Photo", HH=108, CW=104, CH=92, logo=None):
+    """Шапка ScreenTranslator одной картинкой: слева торговая марка на чёрном, дальше логотип Screen Translator
+    (logo) на светлом фоне, справа большая кнопка с фотоаппаратом. ban0 — старый баннер: из него берутся
+    марка и картинка фотоаппарата. Возвращает (картинка RGB шириной W, прямоугольник кнопки (x0, y0, x1, y1))."""
     from sv import theme as _th
-    avail = W - CW - 22
-    bh = max(40, int(avail * ban0.height / ban0.width))
-    bn = ban0.resize((avail, bh), Image.Resampling.LANCZOS)
-    im = Image.new("RGB", (W, HH))
-    y0 = (HH - bh) // 2
-    for y in range(HH):                              # выше и ниже баннера — продолжение его верхней и нижней строки
-        if y < y0 or y >= y0 + bh:
-            src_y = 0 if y < y0 else bh - 1
-            im.paste(bn.crop((0, src_y, avail, src_y + 1)), (0, y))
-    im.paste(bn, (0, y0))
-    for y in range(HH):                              # справа — тот же градиент, что на краю баннера
-        edge = bn.getpixel((avail - 1, min(bh - 1, max(0, y - y0))))
-        im.paste(edge, (avail, y, W, y + 1))
+    if logo is None:                                 # прежний вид: баннер на синем фоне
+        avail = W - CW - 22
+        bh = max(40, int(avail * ban0.height / ban0.width))
+        bn = ban0.resize((avail, bh), Image.Resampling.LANCZOS)
+        im = Image.new("RGB", (W, HH))
+        y0 = (HH - bh) // 2
+        for y in range(HH):
+            if y < y0 or y >= y0 + bh:
+                src_y = 0 if y < y0 else bh - 1
+                im.paste(bn.crop((0, src_y, avail, src_y + 1)), (0, y))
+        im.paste(bn, (0, y0))
+        for y in range(HH):
+            edge = bn.getpixel((avail - 1, min(bh - 1, max(0, y - y0))))
+            im.paste(edge, (avail, y, W, y + 1))
+    else:
+        bg = logo.getpixel((3, 3))
+        im = Image.new("RGB", (W, HH), bg)
+        sx = ban0.width / 1067.0
+        panel = ban0.crop((0, 0, int(358 * sx), ban0.height))          # чёрная панель с торговой маркой
+        ph = HH - 12
+        panel = panel.resize((int(panel.width * ph / panel.height), ph), Image.Resampling.LANCZOS)
+        im.paste(Image.new("RGB", (panel.width, HH), (0, 0, 0)), (0, 0))
+        im.paste(panel, (0, (HH - ph) // 2))
+        lx0 = panel.width + 6
+        la, lh = W - CW - 22 - lx0, HH - 8
+        k = min(la / logo.width, lh / logo.height)
+        lg = logo.resize((max(1, int(logo.width * k)), max(1, int(logo.height * k))), Image.Resampling.LANCZOS)
+        im.paste(lg, (lx0 + (la - lg.width) // 2, (HH - lg.height) // 2))
     rgba = im.convert("RGBA")
     hx = lambda c: "#%02x%02x%02x" % tuple(c)
     pill = _th.pill_pil(hx((230, 100, 0)), hx((255, 190, 60)), hx((160, 70, 0)), state, CW, CH)
@@ -3736,7 +3752,7 @@ class App:
         width = 560
 
         # шапка: торговая марка на чёрном слева, баннер Screen Translator справа (одна картинка, как в Video Translation)
-        head = tk.Frame(frame, bg="#0a3cbe", highlightbackground=P["border"], highlightthickness=3)
+        head = tk.Frame(frame, bg="#fcfdfd", highlightbackground=P["border"], highlightthickness=3)
         head.pack(fill="x", pady=(0, 8))
         self.logo_img = self.banner_img = None
         self._hdr_w = 0
@@ -3746,7 +3762,7 @@ class App:
             ban.thumbnail((640, 140), Image.Resampling.LANCZOS)
             self._hdr_ban = ban
             self.banner_img = ImageTk.PhotoImage(ban)
-            hdr_lb = tk.Label(head, image=self.banner_img, bg="#0a3cbe", bd=0)
+            hdr_lb = tk.Label(head, image=self.banner_img, bg="#fcfdfd", bd=0)
             hdr_lb.pack(fill="x")
 
             from sv import theme as _th
@@ -3758,7 +3774,7 @@ class App:
                 W = head.winfo_width() - 6
                 if W < 200:
                     return None
-                im, self._cam_rect = compose_header(ban0, W, state, "Фото" if self.ui_lang in ("ru", "uk", "be", "kk") else "Photo", HH, CW, CH)
+                im, self._cam_rect = compose_header(ban0, W, state, "Фото" if self.ui_lang in ("ru", "uk", "be", "kk") else "Photo", HH, CW, CH, logo=logo0)
                 return im
 
             def fit_header(e=None, state=None):
@@ -3803,6 +3819,10 @@ class App:
                     self._cam_state = "normal"
                     fit_header(state="normal")
             ban0 = Image.open(resource_path("st_header.png")).convert("RGB")
+            try:
+                logo0 = Image.open(resource_path("st_logo_new.png")).convert("RGB")
+            except Exception:  # noqa: BLE001
+                logo0 = None
             hdr_lb.bind("<Motion>", cam_motion)
             hdr_lb.bind("<ButtonPress-1>", cam_down)
             hdr_lb.bind("<ButtonRelease-1>", cam_up)

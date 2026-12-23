@@ -712,6 +712,8 @@ def run_subtitle_module():
             assert ct.camera_icon(48).size == (48, 48)
             _hd, _rc = sc.compose_header(_I.open(sc.resource_path("st_header.png")).convert("RGB"), 574, "normal", "Фото")
             assert _hd.size == (574, 108) and _rc[2] <= 574
+            _hd2, _rc2 = sc.compose_header(_I.open(sc.resource_path("st_header.png")).convert("RGB"), 574, "active", "Фото", logo=_I.open(sc.resource_path("st_logo_new.png")).convert("RGB"))
+            assert _hd2.size == (574, 108)
             try:                                                       # Windows читает мелкий текст с «фото» (если языки распознавания установлены)
                 _paras, _v, _sc = ct.read_photo(_t.resize((1800, 1000)), ["en-US"])
                 lines.append("OK camera OCR: variant %s, %d paragraphs, score %d" % (_v, len(_paras), _sc))
