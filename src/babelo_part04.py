@@ -1114,6 +1114,27 @@ def tap_key(vk, ctrl=False):
     if ctrl:
         u.keybd_event(0x11, 0, 2, 0)
 
+def uia_browser_url(hwnd):
+    """Ссылка страницы из адресной строки окна браузера через «Автоматизацию пользовательского интерфейса» Windows: без нажатия клавиш и без буфера обмена."""
+    try:
+        script = (
+            "Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes; "
+            "$root=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]%d); "
+            "$c=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit); "
+            "foreach($e in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,$c)){ try{ "
+            "$v=$e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value; "
+            "if($v -and $v -notmatch '\\s' -and $v -match '^(https?://|[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+(/|$))'){ Write-Output $v; break } }catch{} }" % int(hwnd))
+        r = subprocess.run(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", script], capture_output=True, text=True,
+                           timeout=12, creationflags=0x08000000)
+        for line in (r.stdout or "").splitlines():
+            line = line.strip()
+            if line:
+                log("ссылка из адресной строки (UIA): %s" % line[:100])
+                return line
+    except Exception as e:
+        log("адресная строка (UIA): %s" % e)
+    return ""
+
 def copy_browser_url():
     """Ctrl+L, Ctrl+C в окне браузера: ссылка текущей страницы оказывается в буфере обмена (и остаётся там)."""
     marker = "babelo-wait-%d" % time.time_ns()

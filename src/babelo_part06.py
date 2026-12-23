@@ -2054,6 +2054,7 @@ class App:
             return
         self._ext_busy = True
         try:
+            fg = ctypes.windll.user32.GetForegroundWindow()             # окно браузера запоминаем сразу, до паузы
             self.ui(self.set_status, "Беру видео из браузера: ставлю на паузу и копирую ссылку…")
             self.pause_external()
             url = ""
@@ -2061,8 +2062,17 @@ class App:
                 url = BRIDGE.tab_state(tid).get("url") or ""
                 if url:
                     break
-            if not url:
-                url = copy_browser_url()
+            if not url and fg:
+                url = uia_browser_url(fg)                               # 1) прочитать адресную строку (клавиши и буфер не трогаем)
+            for k in range(2):
+                if url:
+                    break
+                try:
+                    ctypes.windll.user32.SetForegroundWindow(fg)
+                except Exception:
+                    pass
+                time.sleep(0.4)
+                url = copy_browser_url()                                # 2) запасной путь: Ctrl+L, Ctrl+C (до двух попыток)
             self.pause_external()                                       # пауза должна удержаться
             if url and not re.match(r"^[a-z][a-z0-9+.-]*://", url, re.I) and " " not in url and "." in url:
                 url = "https://" + url
