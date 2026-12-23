@@ -64,10 +64,116 @@ def _indicators(root, st):
         pass
 
 
+# ---------- закруглённые кнопки и закладки (картинки, как в Video Translation и Super Planner Calendar) ----------
+def _hex(c):
+    c = c.lstrip("#")
+    return tuple(int(c[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def _mix(a, b, t):
+    return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
+
+
+def pill_pil(base, light, dark_, state="normal", w=64, h=36):
+    """Кнопка-«таблетка»: градиент, тёмная кромка, блик. state: normal / active / pressed / disabled."""
+    from PIL import Image, ImageDraw, ImageChops
+    S = 4
+    b, l, d = _hex(base), _hex(light), _hex(dark_)
+    if state == "disabled":
+        top, bot, edge = (200, 208, 220), (170, 180, 194), (140, 150, 165)
+    elif state == "active":
+        top, bot, edge = _mix(l, (255, 255, 255), 0.25), l, d
+    elif state == "pressed":
+        top, bot, edge = d, _mix(b, d, 0.5), d
+    else:
+        top, bot, edge = l, b, d
+    W, H = w * S, h * S
+    g = Image.new("RGB", (1, H))
+    for y in range(H):
+        g.putpixel((0, y), _mix(top, bot, y / (H - 1)))
+    g = g.resize((W, H))
+    mask = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, W - 1, H - 1], radius=H // 2, fill=255)
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    img.paste(g, (0, 0), mask)
+    ImageDraw.Draw(img).rounded_rectangle([0, 0, W - 1, H - 1], radius=H // 2, outline=edge + (255,), width=S + 2)
+    if state != "pressed":
+        gl = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(gl).rounded_rectangle([S * 4, S * 3, W - S * 4, int(H * 0.46)], radius=H // 3, fill=60)
+        gl = ImageChops.multiply(gl, mask)
+        img.alpha_composite(Image.merge("RGBA", (Image.new("L", (W, H), 255),) * 3 + (gl,)))
+    return img.resize((w, h), Image.LANCZOS)
+
+
+def tab_pil(top_col, bot_col, edge_col, w=60, h=40, r=16):
+    """Закладка со скруглёнными верхними углами (выбранная — жёлтая, остальные — светлые)."""
+    from PIL import Image, ImageDraw
+    S = 4
+    W, H = w * S, h * S
+    t, b = _hex(top_col), _hex(bot_col)
+    g = Image.new("RGB", (1, H))
+    for y in range(H):
+        g.putpixel((0, y), _mix(t, b, y / (H - 1)))
+    g = g.resize((W, H))
+    mask = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, W - 1, H + r * S], radius=r * S, fill=255)
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    img.paste(g, (0, 0), mask)
+    ImageDraw.Draw(img).rounded_rectangle([0, 0, W - 1, H + r * S], radius=r * S, outline=_hex(edge_col) + (255,), width=S + 2)
+    return img.resize((w, h), Image.LANCZOS)
+
+
+_GEN = [0]
+
+
+def _round_widgets(root, st, dark):
+    """Подключает картинки к стилям ttk: все кнопки — таблетки, закладки — со скруглёнными углами."""
+    from PIL import ImageTk
+    _GEN[0] += 1                                          # новое имя элемента при каждой смене стиля (ttk не даёт пересоздать)
+    g = _GEN[0]
+    keep = []
+    names = {"TButton": COLORS["Blue"]}
+    for n, v in COLORS.items():
+        names[n + ".TButton"] = v
+    for name, (b, l, d) in names.items():
+        el = "Pill%d.%s" % (g, name)
+        ims = {k: ImageTk.PhotoImage(pill_pil(b, l, d, k), master=root) for k in ("normal", "active", "pressed", "disabled")}
+        keep.append(ims)
+        try:
+            st.element_create(el, "image", ims["normal"], ("disabled", ims["disabled"]), ("pressed", ims["pressed"]),
+                              ("active", ims["active"]), border=(18, 17, 18, 17), sticky="nswe")
+        except Exception:
+            continue
+        st.layout(name, [(el, {"sticky": "nswe", "children": [("Button.padding", {"sticky": "nswe", "children": [
+            ("Button.label", {"sticky": "nswe"})]})]})])
+        st.configure(name, padding=(16, 6), anchor="center", foreground="white")
+    sel_top, sel_bot = ("#ffe45c", "#ffc800") if not dark else (P["sel"], P["sel"])
+    if not dark:
+        sel_top, sel_bot = _mix(_hex(P["head"]), (255, 255, 255), 0.35), P["head"]
+        sel_top = "#%02x%02x%02x" % sel_top
+    tabs = {"n": tab_pil(*(("#e9f2fb", "#b9cde3", "#8fb4dd") if not dark else (P["tab"], P["tab"], P["line"]))),
+            "a": tab_pil(*(("#f4f9ff", "#cfe0f3", "#6fa3dc") if not dark else (P["select"], P["select"], P["line"]))),
+            "s": tab_pil(sel_top, sel_bot, "#e0a000" if not dark else P["border"])}
+    timgs = {k: ImageTk.PhotoImage(v, master=root) for k, v in tabs.items()}
+    keep.append(timgs)
+    try:
+        st.element_create("RTab%d" % g, "image", timgs["n"], ("selected", timgs["s"]), ("active", timgs["a"]),
+                          border=(16, 16, 16, 2), sticky="nswe")
+        st.layout("TNotebook.Tab", [("RTab%d" % g, {"sticky": "nswe", "children": [("Notebook.padding", {"side": "top", "sticky": "nswe", "children": [
+            ("Notebook.label", {"side": "top", "sticky": ""})]})]})])
+        st.configure("TNotebook.Tab", padding=(14, 8), font=("Segoe UI", 11, "bold"), foreground=P["tab_fg"])
+        st.map("TNotebook.Tab", foreground=[("selected", "#14213d" if not dark else P["sel_fg"])],
+               expand=[("selected", (0, 2, 0, 0))])
+    except Exception:
+        pass
+    root._round_imgs = keep
+
+
 def apply(root, style=DEFAULT_STYLE, dark=False):
     global BG, NAVY, GOLD, RED_BAR
     P.clear()
     P.update(palette(style, dark))
+    P["dark"] = dark
     BG, NAVY, GOLD, RED_BAR = P["bg"], P["heading"], P["head"], P["head"]
     st = ttk.Style(root)
     try:
@@ -113,6 +219,10 @@ def apply(root, style=DEFAULT_STYLE, dark=False):
     st.map("TNotebook.Tab", background=[("selected", P["sel"]), ("active", P["select"])],
            foreground=[("selected", P["sel_fg"])], bordercolor=[("selected", P["border"])],
            expand=[("selected", (0, 3, 0, 0))])
+    try:
+        _round_widgets(root, st, dark)
+    except Exception:                                    # нет Pillow или сбой картинок — остаются обычные кнопки
+        pass
 
 
 def style_tk(widget):
