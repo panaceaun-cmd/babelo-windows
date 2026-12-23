@@ -13,6 +13,7 @@ GLYPHS = {
     "🔊": "volume", "🗣": "volume", "🎙": "mic", "🎤": "mic", "🎧": "speaker", "🌐": "globe", "❓": "help",
 }
 _cache = {}
+_gens = [0]
 
 
 def _path(name):
@@ -28,7 +29,13 @@ def photo(name, h=22, w=None):
     """Картинка заданной высоты (PhotoImage); None, если не получилось."""
     import tkinter as tk
     root = getattr(tk, "_default_root", None)
-    key = (name, h, w, id(root))                           # картинки принадлежат своему окну Tk: у нового окна — новые
+    gen = 0
+    if root is not None:
+        gen = getattr(root, "_ic_gen", None)
+        if gen is None:
+            _gens[0] += 1
+            gen = root._ic_gen = _gens[0]
+    key = (name, h, w, gen)                           # картинки принадлежат своему окну Tk: у нового окна — новые
     if key in _cache:
         return _cache[key]
     ph = None
