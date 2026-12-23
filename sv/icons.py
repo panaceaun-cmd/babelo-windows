@@ -135,3 +135,21 @@ def install():
         c = conf_for(cls.configure)
         cls.configure = c
         cls.config = c
+
+    nb_add = ttk.Notebook.add                              # закладки: значок слева от названия, как в Super Planner Calendar
+
+    def add(self, child, **kw):
+        try:
+            t = kw.get("text")
+            if isinstance(t, str) and kw.get("image") in (None, ""):
+                name, rest = split(t)
+                img = photo(name, 24) if name else None
+                if img is not None:
+                    if not hasattr(self, "_tab_ics"):
+                        self._tab_ics = []
+                    self._tab_ics.append(img)
+                    kw.update(text=" " + rest + " ", image=img, compound="left")
+        except Exception:
+            pass
+        return nb_add(self, child, **kw)
+    ttk.Notebook.add = add
