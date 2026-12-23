@@ -2020,19 +2020,59 @@ class App:
             self.refresh_models_state()
             self.set_status("Онлайн-режим: нужен интернет, модели скачивать не нужно.")
 
-    def start_screen_background(self):
-        """ScreenTranslator в фоне (окно спрятано, значка у часов нет): F8 и F9 работают сразу, как F10 и F11."""
+    def kill_stray_screen(self):
+        """Старая отдельная программа ScreenTranslate (своя папка, свой значок у часов) или прежний фоновый экземпляр держат F8/F9 и не дают
+        открыться новому окну. Закрываем их и убираем их отдельный автозапуск."""
+        import subprocess
+        try:
+            if os.name == "nt":
+                import winreg
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_SET_VALUE) as k:
+                    try:
+                        winreg.DeleteValue(k, "ScreenTranslate")
+                        log("отдельный автозапуск ScreenTranslate убран: он стартует вместе с программой")
+                    except OSError:
+                        pass
+        except Exception as e:
+            log("автозапуск ScreenTranslate: %s" % e)
+        mine = os.getpid()
+        ps = ("$me=%d; Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $me -and $_.ProcessId -ne $PID -and "
+              "($_.CommandLine -match '--screen(\\s|\"|$)' -or $_.Name -match '^(ScreenTranslat|Screen Translat)') } | "
+              "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; 'killed ' + $_.Name }") % mine
+        try:
+            r = subprocess.run(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps], capture_output=True, text=True,
+                               creationflags=0x08000000 if os.name == "nt" else 0, timeout=25)
+            if "killed" in (r.stdout or ""):
+                log("закрыл прежний экземпляр ScreenTranslator: %s" % r.stdout.strip().replace("\n", "; "))
+                time.sleep(0.6)
+        except Exception as e:
+            log("поиск прежнего ScreenTranslator: %s" % e)
+
+    def _spawn_screen(self, show):
         import subprocess
         if self.screen_active():
+            if show:
+                self.flag_file("st_toggle.flag", "show")
             return
+        self.kill_stray_screen()
+        try:
+            os.remove(os.path.join(DATA, "st_toggle.flag"))             # старый флаг не должен открыть окно при тихом старте
+        except OSError:
+            pass
         try:
             cmd = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, os.path.abspath(sys.argv[0])]
             env = dict(os.environ)
             env["BABELO_OVERLAY"] = "1"
             self.screen_proc = subprocess.Popen(cmd + ["--screen", "--hidden"], env=env, close_fds=True, creationflags=0x08000000 if os.name == "nt" else 0)
             log("ScreenTranslator запущен в фоне (F8 — живой перевод, F9 — снимок экрана)")
+            if show:
+                self.flag_file("st_toggle.flag", "show")                # окно покажется, как только процесс будет готов
         except Exception as e:
             log("ScreenTranslator в фоне не запустился: %s" % e)
+
+    def start_screen_background(self):
+        """ScreenTranslator в фоне (окно спрятано, значка у часов нет): F8 и F9 работают сразу, как F10 и F11."""
+        threading.Thread(target=self._spawn_screen, args=(False,), daemon=True).start()
 
     def close_screen(self):
         """Закрывает фоновый ScreenTranslator (вместе с его вспомогательными процессами)."""
@@ -2058,18 +2098,13 @@ class App:
             log("ScreenTranslator: %s" % e)
 
     def open_screen(self):
-        """ScreenTranslator (перевод экрана F8/F9): отдельный процесс той же программы на общей базе. Уже запущен — повторно не открывается."""
-        import subprocess
-        p = getattr(self, "screen_proc", None)
-        if p is not None and p.poll() is None:
-            self.flag_file("st_toggle.flag", "show")                   # уже работает (окно спрятано): показать
+        """Меню ScreenTranslator сразу: процесс уже работает в фоне — окно просто показывается; если нет — запускается и показывается."""
+        if self.screen_active():
+            self.flag_file("st_toggle.flag", "show")
             self.set_status("ScreenTranslator: F8 — живой перевод, F9 — снимок экрана")
             return
-        cmd = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, os.path.abspath(sys.argv[0])]
-        env = dict(os.environ)
-        env["BABELO_OVERLAY"] = "1"
-        self.screen_proc = subprocess.Popen(cmd + ["--screen"], env=env, close_fds=True, creationflags=0x08000000 if os.name == "nt" else 0)
         self.set_status("Открываю ScreenTranslator… (F8 — живой перевод, F9 — снимок экрана)")
+        threading.Thread(target=self._spawn_screen, args=(True,), daemon=True).start()
 
     def pause_external(self):
         """Видео в обычном браузере на паузу: через расширение (точно) и через Windows (без расширения)."""

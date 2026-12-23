@@ -141,34 +141,14 @@ _PILL_CACHE = {}
 
 
 def pill_image(kind, w, h, hover=False, press=False):
-    """Скруглённая кнопка-«таблетка» с градиентом и бликом — тот же вид, что у кнопок Video Translation."""
+    """Скруглённая глянцевая кнопка — тот же вид, что у кнопок Super Planner Calendar и Video Translation (рисует sv.theme.pill_pil)."""
     key = (kind, w, h, hover, press)
     if key in _PILL_CACHE:
         return _PILL_CACHE[key]
-    from PIL import ImageChops
-    S = 3
+    from sv import theme
     top, bot, _, edge = _PILL[kind]
-    if hover:
-        top = tuple(min(255, c + 28) for c in top); bot = tuple(min(255, c + 22) for c in bot)
-    if press:
-        top, bot = bot, tuple(max(0, c - 25) for c in bot)
-    W, Hh = w * S, h * S
-    g = Image.new("RGB", (1, Hh))
-    for y in range(Hh):
-        t = y / (Hh - 1)
-        g.putpixel((0, y), tuple(int(top[i] + (bot[i] - top[i]) * t) for i in range(3)))
-    g = g.resize((W, Hh))
-    mask = Image.new("L", (W, Hh), 0)
-    ImageDraw.Draw(mask).rounded_rectangle([0, 0, W - 1, Hh - 1], radius=Hh // 2, fill=255)
-    img = Image.new("RGBA", (W, Hh), (0, 0, 0, 0))
-    img.paste(g, (0, 0), mask)
-    ImageDraw.Draw(img).rounded_rectangle([0, 0, W - 1, Hh - 1], radius=Hh // 2, outline=edge + (255,), width=S + 1)
-    gloss = Image.new("L", (W, Hh), 0)
-    ImageDraw.Draw(gloss).rounded_rectangle([S * 3, S * 2, W - S * 3, int(Hh * 0.48)], radius=Hh // 3, fill=70)
-    gloss = ImageChops.multiply(gloss, mask)
-    white = Image.new("RGBA", (W, Hh), (255, 255, 255, 0)); white.putalpha(gloss)
-    img.alpha_composite(white)
-    ph = ImageTk.PhotoImage(img.resize((w, h), Image.LANCZOS))
+    hx = lambda c: "#%02x%02x%02x" % c
+    ph = ImageTk.PhotoImage(theme.pill_pil(hx(bot), hx(top), hx(edge), "pressed" if press else ("active" if hover else "normal"), w, h))
     _PILL_CACHE[key] = ph
     return ph
 
@@ -181,9 +161,9 @@ except Exception:
 
 
 class PillBtn(tk.Canvas):
-    def __init__(self, parent, text, command, kind="navy", bg=BG, h=36):
+    def __init__(self, parent, text, command, kind="navy", bg=BG, h=42):
         import tkinter.font as tkf
-        f = ("Segoe UI", 10, "bold")
+        f = ("Segoe UI", 11, "bold")
         try:
             tw = tkf.Font(font=f).measure(text)
         except Exception:
@@ -191,7 +171,7 @@ class PillBtn(tk.Canvas):
         try:
             from sv import icons
             self._icn, text = icons.split(text)
-            self._ih = h - 12
+            self._ih = h - 14
             iw = icons.photo(self._icn, self._ih).width() + 6 if self._icn and icons.photo(self._icn, self._ih) else 0
             if not iw:
                 self._icn = None
@@ -303,7 +283,7 @@ class Launcher:
         actions, hotkey = self.actions, self.hotkey
         hh = int(max(70, min(150, H * 0.14)))                     # высота шапки с баннером
         mh_ = int(max(70, min(120, H * 0.10)))                    # высота картинок Онлайн/Офлайн
-        foot_h = 280 + (mh_ + 75 if "mode" in actions else 0)     # низ: режим + клавиша + три ряда кнопок — всё должно влезать
+        foot_h = 310 + (mh_ + 75 if "mode" in actions else 0)     # низ: режим + клавиша + три ряда кнопок — всё должно влезать
         ch = int(max(64, min(230, (H - hh - 14 - foot_h - 4 * 10) / 4)))
         bw = W - 40
         self.imgs = {}

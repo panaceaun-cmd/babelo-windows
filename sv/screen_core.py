@@ -3464,7 +3464,7 @@ class PillBtn(_CanvasBase):
         "gold":   ((255, 238, 110), (245, 180, 0), "#4a2a00", (170, 110, 0)),
     }
     _cache = {}
-    H = 36
+    H = 44
 
     def __init__(self, parent, text="", command=None, kind="blue", width=None):
         try:
@@ -3476,9 +3476,10 @@ class PillBtn(_CanvasBase):
             except Exception:  # noqa: BLE001
                 bg = "#f0f0f0"
         super().__init__(parent, height=self.H, bg=bg, highlightthickness=0, bd=0, cursor="hand2")
+        self._icn, text = self._split_icon(text)
         self._text, self._cmd, self._kind, self._minw = text, command, (kind if kind in self.KINDS else "blue"), width
         self._hover = self._press = False
-        self._font = ("Segoe UI", 10, "bold")
+        self._font = ("Segoe UI", 11, "bold")
         self._img = None
         self.bind("<Enter>", lambda e: self._set(hover=True))
         self.bind("<Leave>", lambda e: self._set(hover=False, press=False))
@@ -3486,12 +3487,22 @@ class PillBtn(_CanvasBase):
         self.bind("<ButtonRelease-1>", self._up)
         self._draw()
 
+    @staticmethod
+    def _split_icon(text):
+        try:
+            from sv import icons
+            return icons.split(text)
+        except Exception:  # noqa: BLE001
+            return None, text
+
     def _measure(self):
         try:
             import tkinter.font as tkf
             w = tkf.Font(font=self._font).measure(self._text)
         except Exception:  # noqa: BLE001
             w = 8 * len(self._text)
+        if self._icn:
+            w += self.H - 14 + 6
         w += 34
         if self._minw:
             w = max(w, int(self._minw) * 9)
@@ -3502,32 +3513,11 @@ class PillBtn(_CanvasBase):
         key = (kind, w, h, hover, press)
         if key in cls._cache:
             return cls._cache[key]
-        from PIL import ImageChops, ImageTk
-        S = 3
+        from PIL import ImageTk
+        from sv import theme
         top, bot, _, edge = cls.KINDS[kind]
-        if hover:
-            top = tuple(min(255, c + 28) for c in top)
-            bot = tuple(min(255, c + 22) for c in bot)
-        if press:
-            top, bot = bot, tuple(max(0, c - 25) for c in bot)
-        W, Hh = w * S, h * S
-        g = Image.new("RGB", (1, Hh))
-        for y in range(Hh):
-            t = y / (Hh - 1)
-            g.putpixel((0, y), tuple(int(top[i] + (bot[i] - top[i]) * t) for i in range(3)))
-        g = g.resize((W, Hh))
-        mask = Image.new("L", (W, Hh), 0)
-        ImageDraw.Draw(mask).rounded_rectangle([0, 0, W - 1, Hh - 1], radius=Hh // 2, fill=255)
-        img = Image.new("RGBA", (W, Hh), (0, 0, 0, 0))
-        img.paste(g, (0, 0), mask)
-        ImageDraw.Draw(img).rounded_rectangle([0, 0, W - 1, Hh - 1], radius=Hh // 2, outline=edge + (255,), width=S + 1)
-        gloss = Image.new("L", (W, Hh), 0)
-        ImageDraw.Draw(gloss).rounded_rectangle([S * 3, S * 2, W - S * 3, int(Hh * 0.48)], radius=Hh // 3, fill=70)
-        gloss = ImageChops.multiply(gloss, mask)
-        white = Image.new("RGBA", (W, Hh), (255, 255, 255, 0))
-        white.putalpha(gloss)
-        img.alpha_composite(white)
-        ph = ImageTk.PhotoImage(img.resize((w, h), Image.LANCZOS))
+        hx = lambda c: "#%02x%02x%02x" % tuple(c)
+        ph = ImageTk.PhotoImage(theme.pill_pil(hx(bot), hx(top), hx(edge), "pressed" if press else ("active" if hover else "normal"), w, h))
         cls._cache[key] = ph
         return ph
 
@@ -3542,7 +3532,23 @@ class PillBtn(_CanvasBase):
         except Exception:  # noqa: BLE001 — no Pillow/ImageTk: a flat button
             self.create_rectangle(1, 1, w - 1, h - 1, fill="#e8e8e8", outline="#999")
             col = "#000000"
-        self.create_text(w // 2, h // 2 + (1 if self._press else 0), text=self._text, fill=col, font=self._font)
+        dy = 1 if self._press else 0
+        ph = None
+        if self._icn:
+            try:
+                from sv import icons
+                ph = icons.photo(self._icn, h - 14)
+            except Exception:  # noqa: BLE001
+                ph = None
+        if ph is not None:
+            import tkinter.font as tkf
+            tw = tkf.Font(font=self._font).measure(self._text)
+            x0 = (w - (ph.width() + 6 + tw)) // 2
+            self._ph = ph
+            self.create_image(x0, h // 2 + dy, image=ph, anchor="w")
+            self.create_text(x0 + ph.width() + 6, h // 2 + dy, text=self._text, fill=col, font=self._font, anchor="w")
+        else:
+            self.create_text(w // 2, h // 2 + dy, text=self._text, fill=col, font=self._font)
 
     def _set(self, hover=None, press=None):
         if hover is not None:
@@ -3563,7 +3569,7 @@ class PillBtn(_CanvasBase):
             kw.update(cnf)
         redraw = False
         if "text" in kw:
-            self._text = kw.pop("text")
+            self._icn, self._text = self._split_icon(kw.pop("text"))
             redraw = True
         if "command" in kw:
             self._cmd = kw.pop("command")
