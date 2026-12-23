@@ -3695,21 +3695,40 @@ class App:
         width = 560
 
         # шапка: торговая марка на чёрном слева, баннер Screen Translator справа (одна картинка, как в Video Translation)
-        head = tk.Frame(frame, bg=P["head"], highlightbackground=P["border"], highlightthickness=3)
+        head = tk.Frame(frame, bg="#0a3cbe", highlightbackground=P["border"], highlightthickness=3)
         head.pack(fill="x", pady=(0, 8))
-        hrow = tk.Frame(head, bg=P["head"])
-        hrow.pack(fill="x")
         self.logo_img = self.banner_img = None
+        self._hdr_w = 0
         try:
             from PIL import ImageTk
             ban = Image.open(resource_path("st_header.png")).convert("RGB")
             ban.thumbnail((640, 140), Image.Resampling.LANCZOS)
+            self._hdr_ban = ban
             self.banner_img = ImageTk.PhotoImage(ban)
-            tk.Label(hrow, image=self.banner_img, bg=P["head"], bd=0).pack(side="left", padx=4, pady=3)
+            hdr_lb = tk.Label(head, image=self.banner_img, bg="#0a3cbe", bd=0)
+            hdr_lb.pack(fill="x")
+
+            def fit_header(e=None):
+                """Баннер и фон шапки одного цвета: справа от картинки продолжается тот же синий градиент, без жёлтой полосы."""
+                try:
+                    W = head.winfo_width() - 6
+                    if W < 100 or abs(W - self._hdr_w) < 3:
+                        return
+                    self._hdr_w = W
+                    im = Image.new("RGB", (W, ban.height))
+                    im.paste(ban, (0, 0))
+                    if W > ban.width:
+                        col = ban.crop((ban.width - 1, 0, ban.width, ban.height)).resize((W - ban.width, ban.height))
+                        im.paste(col, (ban.width, 0))
+                    elif W < ban.width:
+                        im = ban.crop((0, 0, W, ban.height))
+                    self.banner_img = ImageTk.PhotoImage(im)
+                    hdr_lb.config(image=self.banner_img)
+                except Exception:  # noqa: BLE001
+                    pass
+            head.bind("<Configure>", fit_header)
         except Exception:  # noqa: BLE001
-            tk.Label(hrow, text=APP_NAME, bg=P["head"], fg=P["border"], font=("Georgia", 22, "bold italic")).pack(side="left", padx=10)
-        self.gear_btn = PillBtn(hrow, "⚙", lambda: self.nb.select(1), "navy", width=4)
-        self.gear_btn.pack(side="right", padx=10)
+            tk.Label(head, text=APP_NAME, bg=P["head"], fg=P["border"], font=("Georgia", 22, "bold italic")).pack(side="left", padx=10)
 
         # main buttons in the form of Video Translation
         row = ttk.Frame(frame)
@@ -3719,6 +3738,8 @@ class App:
         self.live_btn.pack(side="left", padx=(0, 6))
         PillBtn(row, "📸 " + tr("menu_snap"), self.on_snapshot, "orange").pack(side="left", padx=(0, 6))
         PillBtn(row, "✖", self.hide_window if self.managed else self.quit, "red", width=4).pack(side="right")
+        self.gear_btn = PillBtn(row, "⚙", lambda: self.nb.select(1), "navy", width=4)       # шестерёнка — к остальным кнопкам
+        self.gear_btn.pack(side="right", padx=(0, 6))
 
         nb = self.nb = ttk.Notebook(frame)
         nb.pack(fill="both", expand=True)
@@ -3981,11 +4002,27 @@ class App:
             self.root.withdraw()
 
     def show_window(self):
+        """Показывает окно на экране поверх остальных (в центре при первом показе) и даёт ему фокус."""
         self.win_state("shown")
         self.root.deiconify()
+        with contextlib.suppress(Exception):
+            if not getattr(self, "_centered", False):
+                self._centered = True
+                self.root.update_idletasks()
+                w, h = self.root.winfo_reqwidth(), self.root.winfo_reqheight()
+                x = max(0, (self.root.winfo_screenwidth() - w) // 2)
+                y = max(0, (self.root.winfo_screenheight() - h) // 3)
+                self.root.geometry("+%d+%d" % (x, y))
         self.root.lift()
         with contextlib.suppress(Exception):
+            self.root.attributes("-topmost", True)
+            self.root.after(400, lambda: self.root.attributes("-topmost", False))
+        with contextlib.suppress(Exception):
             self.root.focus_force()
+        if sys.platform == "win32":
+            with contextlib.suppress(Exception):
+                import ctypes
+                ctypes.windll.user32.SetForegroundWindow(self.root.winfo_id() and ctypes.windll.user32.GetParent(self.root.winfo_id()) or self.root.winfo_id())
 
     def quit(self):
         self.live = False
