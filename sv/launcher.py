@@ -259,7 +259,7 @@ class Launcher:
         actions, hotkey = self.actions, self.hotkey
         hh = int(max(70, min(150, H * 0.14)))                     # высота шапки с баннером
         mh_ = int(max(70, min(120, H * 0.10)))                    # высота картинок Онлайн/Офлайн
-        foot_h = 230 + (mh_ + 75 if "mode" in actions else 0)     # низ: режим + клавиша + три ряда кнопок — всё должно влезать
+        foot_h = 280 + (mh_ + 75 if "mode" in actions else 0)     # низ: режим + клавиша + три ряда кнопок — всё должно влезать
         ch = int(max(64, min(230, (H - hh - 14 - foot_h - 4 * 10) / 4)))
         bw = W - 40
         self.imgs = {}
@@ -335,7 +335,10 @@ class Launcher:
         hb.pack(side="left")
         self.note = tk.Label(foot, text="", bg=BG, fg="#ffd86b", font=("Segoe UI", 10))
         self.note.pack(side="left", padx=10)
-        PillBtn(foot, "Закрыть (Esc)", self.close, "navy").pack(side="left", padx=10)
+        nav = tk.Frame(self.win, bg=BG)
+        nav.pack(pady=(2, 6))
+        PillBtn(nav, "◀ Назад", self.back, "gold").pack(side="left", padx=8)
+        PillBtn(nav, "Закрыть (Esc)", self.close, "navy").pack(side="left", padx=8)
         acts = tk.Frame(self.win, bg=BG)
         acts.pack(pady=(0, 10))
         acts2 = tk.Frame(self.win, bg=BG)
@@ -415,7 +418,19 @@ class Launcher:
             from tkinter import messagebox
             messagebox.showerror("Super Translation", "Не удалось открыть «%s»: %s" % (card["title"], e))
 
+    LAST = [None]                                            # последняя программа, открытая из меню: «Назад» возвращает в неё
+
+    def back(self):
+        """«Назад»: вернуться в программу, из которой открыли меню (если её ещё не было — просто закрыть меню)."""
+        key = Launcher.LAST[0]
+        if key and key in self.actions:
+            self.run_action(key)
+        else:
+            self.close()
+
     def run_action(self, key):
+        if key in ("video", "subs", "talk", "screen"):
+            Launcher.LAST[0] = key
         if key in ("diag", "gloss"):                              # меню остаётся открытым, внизу короткое подтверждение
             try:
                 self.actions[key]()
