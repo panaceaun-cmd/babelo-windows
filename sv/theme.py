@@ -88,21 +88,47 @@ def pill_pil(base, light, dark_, state="normal", w=64, h=36):
     else:
         top, bot, edge = l, b, d
     W, H = w * S, h * S
+    R = int(H * 0.36)                                  # скруглённый прямоугольник, как кнопки Super Planner Calendar (не полная «таблетка»)
     g = Image.new("RGB", (1, H))
     for y in range(H):
         g.putpixel((0, y), _mix(top, bot, y / (H - 1)))
     g = g.resize((W, H))
     mask = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(mask).rounded_rectangle([0, 0, W - 1, H - 1], radius=H // 2, fill=255)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, W - 1, H - 1], radius=R, fill=255)
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     img.paste(g, (0, 0), mask)
-    ImageDraw.Draw(img).rounded_rectangle([0, 0, W - 1, H - 1], radius=H // 2, outline=edge + (255,), width=S + 2)
+    dr = ImageDraw.Draw(img)
+    dr.rounded_rectangle([0, 0, W - 1, H - 1], radius=R, outline=edge + (255,), width=S + 2)          # тёмная кромка
+    if state != "disabled":
+        dr.rounded_rectangle([S * 3, S * 3, W - 1 - S * 3, H - 1 - S * 3], radius=max(2, R - S * 3), outline=(255, 255, 255, 150 if state != "pressed" else 70), width=S)   # светлая внутренняя линия
     if state != "pressed":
         gl = Image.new("L", (W, H), 0)
-        ImageDraw.Draw(gl).rounded_rectangle([S * 4, S * 3, W - S * 4, int(H * 0.46)], radius=H // 3, fill=60)
+        ImageDraw.Draw(gl).rounded_rectangle([S * 5, S * 4, W - S * 5, int(H * 0.50)], radius=max(2, R - S * 4), fill=95)   # блик в верхней половине
         gl = ImageChops.multiply(gl, mask)
         img.alpha_composite(Image.merge("RGBA", (Image.new("L", (W, H), 255),) * 3 + (gl,)))
     return img.resize((w, h), Image.LANCZOS)
+
+
+def ind_pil(kind, on, size=22):
+    """Скруглённые переключатели: радиокнопка — круг, галочка — квадрат со скруглёнными углами."""
+    from PIL import Image, ImageDraw
+    S = 6
+    W = size * S
+    img = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    border, fill = _hex(P["heading"]), _hex(P["check_on"] if on else P["check_off"])
+    box = [S, S, W - S - 1, W - S - 1]
+    if kind == "radio":
+        d.ellipse(box, fill=border + (255,))
+        d.ellipse([S * 3, S * 3, W - S * 3 - 1, W - S * 3 - 1], fill=fill + (255,))
+        if on:
+            d.ellipse([W // 2 - S * 3, W // 2 - S * 3, W // 2 + S * 3, W // 2 + S * 3], fill=(255, 255, 255, 255))
+    else:
+        d.rounded_rectangle(box, radius=S * 5, fill=border + (255,))
+        d.rounded_rectangle([S * 3, S * 3, W - S * 3 - 1, W - S * 3 - 1], radius=S * 3, fill=fill + (255,))
+        if on:
+            d.line([(W * 0.28, W * 0.52), (W * 0.45, W * 0.68), (W * 0.73, W * 0.33)], fill=(255, 255, 255, 255), width=S * 3, joint="curve")
+    return img.resize((size, size), Image.LANCZOS)
 
 
 def tab_pil(top_col, bot_col, edge_col, w=60, h=40, r=16):
@@ -146,7 +172,7 @@ def _round_widgets(root, st, dark):
             continue
         st.layout(name, [(el, {"sticky": "nswe", "children": [("Button.padding", {"sticky": "nswe", "children": [
             ("Button.label", {"sticky": "nswe"})]})]})])
-        st.configure(name, padding=(16, 6), anchor="center", foreground="white")
+        st.configure(name, padding=(18, 8), anchor="center", foreground="white", font=("Segoe UI", 10, "bold"))
     sel_top, sel_bot = ("#ffe45c", "#ffc800") if not dark else (P["sel"], P["sel"])
     if not dark:
         sel_top, sel_bot = _mix(_hex(P["head"]), (255, 255, 255), 0.35), P["head"]
@@ -161,9 +187,20 @@ def _round_widgets(root, st, dark):
                           border=(16, 16, 16, 2), sticky="nswe")
         st.layout("TNotebook.Tab", [("RTab%d" % g, {"sticky": "nswe", "children": [("Notebook.padding", {"side": "top", "sticky": "nswe", "children": [
             ("Notebook.label", {"side": "top", "sticky": ""})]})]})])
-        st.configure("TNotebook.Tab", padding=(14, 8), font=("Segoe UI", 11, "bold"), foreground=P["tab_fg"])
+        st.configure("TNotebook.Tab", padding=(18, 10), font=("Segoe UI", 11, "bold"), foreground=P["tab_fg"])
         st.map("TNotebook.Tab", foreground=[("selected", "#14213d" if not dark else P["sel_fg"])],
                expand=[("selected", (0, 2, 0, 0))])
+    except Exception:
+        pass
+    try:                                               # круглые радиокнопки и скруглённые галочки
+        for kind, widget, el_name, layout_name in (("radio", "TRadiobutton", "Radio", "Radiobutton"), ("check", "TCheckbutton", "Check", "Checkbutton")):
+            off, on = (ImageTk.PhotoImage(ind_pil(kind, False), master=root), ImageTk.PhotoImage(ind_pil(kind, True), master=root))
+            keep.append((off, on))
+            el = "R%s%d" % (el_name, g)
+            st.element_create(el, "image", off, ("selected", on))
+            st.layout(widget, [(layout_name + ".padding", {"sticky": "nswe", "children": [
+                (el, {"side": "left", "sticky": ""}),
+                (layout_name + ".focus", {"side": "left", "sticky": "w", "children": [(layout_name + ".label", {"sticky": "nswe"})]})]})])
     except Exception:
         pass
     root._round_imgs = keep
