@@ -175,6 +175,56 @@ class TalkWindow:
         b.bind("<Enter>", lambda e: b.config(image=hv)); b.bind("<Leave>", lambda e: b.config(image=n))
         return b
 
+    def iph(self, name, h):
+        """Значок из набора пользователя (sv/assets/ic) нужной высоты; None, если нет."""
+        try:
+            from sv import icons
+            p = icons._path(name)
+            if not p or Image is None:
+                return None
+            im = Image.open(p).convert("RGBA")
+            return self.keep(im.resize((max(1, round(im.width * h / im.height)), h), Image.LANCZOS))
+        except Exception:
+            return None
+
+    def icon_btn(self, parent, name, cmd, h=44, fallback=None):
+        """Кнопка-значок из набора: при наведении чуть крупнее."""
+        n, hv = self.iph(name, h), self.iph(name, h + 6)
+        if n is None:
+            return fallback() if fallback else tk.Button(parent, text="•", command=cmd)
+        b = tk.Button(parent, image=n, command=cmd, bg=parent.cget("bg"), activebackground=parent.cget("bg"), bd=0, highlightthickness=0,
+                      relief="flat", cursor="hand2")
+        b.bind("<Enter>", lambda e: b.config(image=hv)); b.bind("<Leave>", lambda e: b.config(image=n))
+        return b
+
+    def text_icon_btn(self, parent, text, name, color, cmd):
+        """Глянцевая кнопка с подписью и значком слева (значок вклеен в картинку кнопки)."""
+        if gfx is None or Image is None:
+            return self.btn(parent, text, color, cmd, pady=3)
+        P = self.P
+        col = {"main": P["main"], "deep": P["deep"], "neutral": P["neutral"]}.get(color, color)
+        font = ("Segoe UI", 10, "bold")
+        f = tkfont.Font(family=font[0], size=font[1], weight="bold")
+        h = f.metrics("linespace") + 2 * 3 + 16
+        w = f.measure(text) + 2 * 12 + 24 + h
+        imgs = []
+        for hover in (False, True):
+            base = gfx.pill(w, h, col, hover)
+            try:
+                from sv import icons
+                ic = Image.open(icons._path(name)).convert("RGBA")
+                k = (h - 10) / ic.height
+                ic = ic.resize((max(1, int(ic.width * k)), h - 10), Image.LANCZOS)
+                base = base.convert("RGBA"); base.alpha_composite(ic, (14, 5))
+            except Exception:
+                pass
+            imgs.append(self.keep(base))
+        b = tk.Button(parent, text=text, image=imgs[0], compound="center", command=cmd, fg="#ffffff", activeforeground="#ffffff",
+                      bg=parent.cget("bg"), activebackground=parent.cget("bg"), bd=0, highlightthickness=0, relief="flat",
+                      font=font, cursor="hand2", padx=h // 2)
+        b.bind("<Enter>", lambda e: b.config(image=imgs[1])); b.bind("<Leave>", lambda e: b.config(image=imgs[0]))
+        return b
+
     def icon(self, parent, glyph, base, cmd, d=42):
         """Круглая глянцевая кнопка с цветным значком."""
         if gfx is None:
@@ -203,13 +253,39 @@ class TalkWindow:
         self.win.option_add("*TCombobox*Listbox.foreground", P["text"])
         names = ["%s (%s)" % (self.api.langs[c][0], c) for c in self.codes]
 
-        # верхняя полоса: общие кнопки
+        # шапка: торговая марка слева на чёрном, баннер Talking Translator справа (картинка растягивается по ширине окна)
+        self._hdr = None
+        try:
+            hp = _asset("tt_header.png")
+            if hp and Image is not None:
+                self._hdr_src = Image.open(hp).convert("RGB")
+                hf = tk.Frame(self.win, bg="#000000"); hf.pack(fill="x")
+                self._hdr_lb = tk.Label(hf, bg="#000000", bd=0); self._hdr_lb.pack(anchor="w")
+                self._hdr_w = 0
+
+                def fit(e=None, hf=hf):
+                    try:
+                        ratio = self._hdr_src.width / self._hdr_src.height
+                        w = min(max(300, hf.winfo_width()), int(110 * ratio)); h = int(w / ratio)
+                        if abs(w - self._hdr_w) < 4:
+                            return
+                        self._hdr_w = w
+                        self._hdr = ImageTk.PhotoImage(self._hdr_src.resize((w, h), Image.LANCZOS), master=self.win)
+                        self._hdr_lb.config(image=self._hdr)
+                    except Exception:
+                        pass
+                hf.bind("<Configure>", fit)
+                self.win.after(60, fit)
+        except Exception:
+            pass
+
+        # верхняя полоса: общие кнопки (значки из набора пользователя)
         tools = tk.Frame(self.win, bg=P["bg"]); tools.pack(fill="x", padx=8, pady=(6, 0))
-        self.btn(tools, "◀ Назад", "neutral", self.back, pady=3).pack(side="left", padx=4)
-        for glyph, cmd in (("⭐", self.fav), ("📋", self.copy_last), ("🕘", self.history), ("🎓", self.open_lecture), ("🎙️", self.open_dictaphone)):
-            self.icon(tools, glyph, P["deep"], cmd).pack(side="left", padx=3)
-        self.icon(tools, "⚙️", P["neutral"], self.menu).pack(side="right", padx=4)
-        self.btn(tools, "✕ Очистить", "neutral", self.clear, pady=3).pack(side="right", padx=4)
+        self.icon_btn(tools, "back", self.back, 40, lambda: self.btn(tools, "◀ Назад", "neutral", self.back, pady=3)).pack(side="left", padx=4)
+        for name, cmd in (("star", self.fav), ("doc", self.copy_last), ("history", self.history), ("info", self.open_lecture), ("mic", self.open_dictaphone)):
+            self.icon_btn(tools, name, cmd, 44).pack(side="left", padx=3)
+        self.icon_btn(tools, "gear", self.menu, 44).pack(side="right", padx=4)
+        self.text_icon_btn(tools, "Очистить", "broom", "neutral", self.clear).pack(side="right", padx=4)
 
         # две половины экрана: слева и справа — собеседники сидят за одним экраном
         body = tk.Frame(self.win, bg=P["bg"]); body.pack(fill="both", expand=True, padx=8, pady=8)
@@ -231,11 +307,17 @@ class TalkWindow:
             self.big[side] = CText(c, c.create_text(0, 0, text="", anchor="center", justify="center", font=("Segoe UI", 18, "bold"),
                                                     fill="#ffffff" if side == 0 else P["text"], tags="big"))
             c.create_text(0, 0, text="нажмите микрофон и говорите", anchor="s", font=("Segoe UI", 8), fill=P["sub"] if side else _mix(P["panel"], "#ffffff", 0.6), tags="cap")
-            if gfx is not None:
+            eph = self.iph("doc", 40)
+            if eph is not None:
+                c.create_image(0, 0, image=eph, tags="edit")
+            elif gfx is not None:
                 c.create_image(0, 0, image=self.keep(gfx.circle(40, P["deep"], "✏️", ring=P["light"])), tags="edit")
             else:
                 c.create_text(0, 0, text="✎", font=("Segoe UI", 18), fill=P["light"], tags="edit")
-            if gfx is not None:                                       # динамик слева от микрофона: озвучить фразу этой половины
+            sph = self.iph("volume", 56)
+            if sph is not None:                                       # динамик слева от микрофона: озвучить фразу этой половины
+                c.create_image(0, 0, image=sph, tags="spk")
+            elif gfx is not None:
                 c.create_image(0, 0, image=self.keep(gfx.circle(64, P["deep"], "🔊", ring=P["light"])), tags="spk")
             else:
                 c.create_text(0, 0, text="🔊", font=("Segoe UI Emoji", 26), fill=P["light"], tags="spk")
