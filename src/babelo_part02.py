@@ -862,6 +862,8 @@ class Engine:
         media = app.media
         target = CFG["target"]
         block = max(1, int(CFG["block_sec"])) * 1000
+        if first:
+            block = min(block, 20000)                              # первый отрезок короткий: перевод начинается примерно через 20 с, а не через минуту
         # --- 1. подгрузка. Первый отрезок идёт со слышимым оригиналом, следующие — без звука
         if start_at is not None:
             cur = media.position_ms()
