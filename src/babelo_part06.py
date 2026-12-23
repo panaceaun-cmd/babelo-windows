@@ -1305,6 +1305,7 @@ class App:
         self.media = MediaCtl()
         self.subs = Subtitles(self.root)
         self.banner = Banner(self.root)
+        self.banner.on_mode = self.cycle_mode
         self.menu = Menu(self)
         self.cur_dir = None                                       # выбранное в меню 4 программ направление (None — ещё не выбрано)
         self.video_closed = False
@@ -2362,6 +2363,22 @@ class App:
         except Exception as e:
             log("наблюдение за вкладками: %s" % e)
         self.root.after(500, self._bridge_watch)
+
+    def cycle_mode(self):
+        """Кнопка «Режим перевода» наверху экрана: по кругу Непрерывный → Прерывистый, прямо во время просмотра."""
+        keys = [k for k, _ in MODES]
+        cur = CFG.get("mode")
+        CFG["mode"] = keys[(keys.index(cur) + 1) % len(keys)] if cur in keys else keys[0]
+        CFG.pop("mode_fallback_from", None)
+        save_settings()
+        log("режим перевода: %s → %s (кнопка наверху)" % (cur, CFG["mode"]))
+        try:
+            self.banner.refresh_mode()
+            self.sync_ui()
+            self.on_mode_changed()
+            self.subs.flash("Режим перевода: %s" % label_of(MODES, CFG["mode"]), 3500)
+        except Exception as e:
+            log("смена режима: %s" % e)
 
     def on_mode_changed(self):
         if CFG["mode"] != "live" and not self.media.available():

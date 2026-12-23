@@ -1221,6 +1221,31 @@ class Banner:
         self.stat = None
         self.active = False
         self.stat_text = None
+        self.mwin = None
+        self.mbtn = None
+        self.on_mode = None                                   # вызывается по нажатию кнопки режима (её ставит программа)
+
+    def _ensure_mode(self):
+        """Кнопка «Режим перевода» рядом с подсказкой: по нажатию режим меняется прямо во время просмотра."""
+        if self.mwin is not None:
+            return
+        m = tk.Toplevel(self.root)
+        m.overrideredirect(True)
+        m.attributes("-topmost", True)
+        m.configure(bg="black")
+        self.mbtn = tk.Label(m, text="", fg="white", bg="#1f6b3a", font=("Segoe UI", 12, "bold"), padx=14, pady=5, cursor="hand2",
+                             bd=2, relief="raised")
+        self.mbtn.pack(padx=2, pady=2)
+        self.mbtn.bind("<Button-1>", lambda e: self.on_mode() if self.on_mode else None)
+        m.withdraw()
+        m.update_idletasks()
+        exstyle(m, False)                                     # без фокуса, но мышь работает: видео не сбивается
+        self.mwin = m
+
+    def refresh_mode(self):
+        if self.mbtn is not None:
+            name = {"continuous": "Непрерывный", "interrupted": "Прерывистый", "live": "Живой"}.get(CFG.get("mode"), str(CFG.get("mode")))
+            self.mbtn.config(text="Режим перевода: %s  ⇄" % name)
 
     def _ensure(self):
         if self.win is not None:
@@ -1246,6 +1271,20 @@ class Banner:
         self.win.geometry("%dx%d+%d+%d" % (w, h, max(0, (sw - w) // 2), 4))
         self.win.deiconify()
         self.win.lift()
+        try:
+            self._ensure_mode()
+            self.refresh_mode()
+            self.mwin.update_idletasks()
+            mw, mh = self.mwin.winfo_reqwidth(), self.mwin.winfo_reqheight()
+            x = (sw + w) // 2 + 8
+            y = 4
+            if x + mw > sw:                                   # справа не помещается — под подсказкой, по центру
+                x, y = max(0, (sw - mw) // 2), h + 6
+            self.mwin.geometry("%dx%d+%d+%d" % (mw, mh, x, y))
+            self.mwin.deiconify()
+            self.mwin.lift()
+        except Exception:
+            pass
 
     def on(self, text):
         """Включить подсказку: она видна, пока идёт перевод."""
@@ -1271,6 +1310,8 @@ class Banner:
         if self.win is not None:
             self.stat.pack_forget()
             self.win.withdraw()
+        if self.mwin is not None:
+            self.mwin.withdraw()
 
 class Subtitles:
     """Субтитры внизу экрана: белое на чёрном. Наведите мышь на слово перевода — сверху появится слово оригинала жёлтым."""
