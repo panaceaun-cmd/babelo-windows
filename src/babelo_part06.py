@@ -1320,6 +1320,7 @@ class App:
         self.pending_local = None
         self._ext_busy = False
         self._ext_wait = None
+        self._ext_hwnd, self._ext_seen = 0, 0.0
         self._force_pin = None
         self._model_win = None
         self._model_hint = 0.0
@@ -1940,7 +1941,19 @@ class App:
         except Exception:
             pass
         if self.engine is None and self.filesess is None and not self.starting:
-            self.start()                                          # уже идёт перевод — меню просто сворачивается
+            hw = getattr(self, "_ext_hwnd", 0)
+            if hw and time.time() - getattr(self, "_ext_seen", 0) < 600 and ctypes.windll.user32.IsWindow(hw) and not self._ext_busy:
+                log("Начать перевод: беру видео из последнего окна браузера")       # как F10 в браузере: видео открывается в окне Video Translation
+                try:
+                    u = ctypes.windll.user32
+                    if u.IsIconic(hw):
+                        u.ShowWindow(hw, 9)
+                    u.SetForegroundWindow(hw)
+                except Exception:
+                    pass
+                self.root.after(700, lambda: threading.Thread(target=self.external_flow, daemon=True).start())
+                return
+            self.start()                                          # браузера не было — переводим звук компьютера (уже идёт перевод — меню просто сворачивается)
 
     def set_menu_key(self, name):
         CFG["menu_key"] = name
@@ -2100,6 +2113,18 @@ class App:
                 self.start()
                 return
             self.set_status("Видео не загрузилось во встроенном окне. Нажмите F10 в браузере ещё раз.")
+            return
+        if time.time() - w["t0"] > 7 and not BRIDGE.builtin_tabs():     # расширение окна молчит: запускаем видео сами и включаем перевод звука
+            try:
+                pg = self.browser._page()
+                if pg is not None:
+                    pg.call("Runtime.evaluate", {"expression": "(function(){var v=document.querySelector('video');if(v){v.muted=false;v.play();return 1}return 0})()"})
+            except Exception as e:
+                log("запуск видео: %s" % e)
+            log("встроенное окно: расширение не отвечает — включаю перевод звука без него")
+            self._ext_wait = None
+            self.stop()
+            self.root.after(1200, self.start)
             return
         for tid in BRIDGE.builtin_tabs():
             vk = BRIDGE.tab_state(tid).get("vkey")
@@ -2312,6 +2337,11 @@ class App:
     def _bridge_watch(self):
         try:
             self._ext_wait_tick()
+            try:                                                       # запоминаем последнее окно обычного браузера: кнопка «Начать перевод» откроет видео из него
+                if foreground_external_browser(self.browser.profile, self.browser.proc.pid if self.browser.proc else None):
+                    self._ext_hwnd, self._ext_seen = ctypes.windll.user32.GetForegroundWindow(), time.time()
+            except Exception:
+                pass
             active = (self.engine is not None or isinstance(self.filesess, CaptionSession)) and not self.starting
             if (CFG.get("br_auto") and self.browser.alive and self.engine is None and self.filesess is None
                     and not self.starting):
