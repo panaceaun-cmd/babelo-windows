@@ -3700,9 +3700,9 @@ class App:
         try:
             from sv.config import Config
             c = Config.load()
-            return str(c.get("ui_style") or "banner"), bool(c.get("ui_dark"))
+            return str(c.get("st_style") or "ocean"), bool(c.get("ui_dark"))   # у ScreenTranslator свой стиль, по умолчанию «Океан»
         except Exception:  # noqa: BLE001
-            return "banner", False
+            return "ocean", False
 
     def set_look(self, style=None, dark=None):
         """Saves the chosen style / dark mode (the same settings as Subtitle Voice) and redraws the window at once."""
@@ -3710,7 +3710,7 @@ class App:
             from sv.config import Config
             c = Config.load()
             if style is not None:
-                c["ui_style"] = style
+                c["st_style"] = style
             if dark is not None:
                 c["ui_dark"] = bool(dark)
             c.save()
@@ -3724,7 +3724,7 @@ class App:
         from sv import theme
         style, dark = self._look()
         if style not in theme.STYLES:
-            style = "banner"
+            style = "ocean"
         theme.apply(root, style, dark)
         P = theme.P
         rtl = self.ui_lang in RTL_LANGS
