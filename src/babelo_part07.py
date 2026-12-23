@@ -697,6 +697,46 @@ def run_subtitle_module():
             sc.OFFLINE.available()                                     # без главной программы не падает
             assert "F8" not in launcher.HOTKEYS and "F9" not in launcher.HOTKEYS
             lines.append("OK ScreenTranslator: module, languages %d, render" % len(sc.ui_languages()))
+            from sv import camera_tr as ct
+            import cv2 as _cv2                                         # модуль камеры попал в сборку
+            _t = _I.new("RGB", (900, 500), (235, 232, 225))
+            _dd = _D.Draw(_t)
+            for _i in range(18):
+                _dd.text((20, 20 + _i * 24), "Small print text line %d: hello world 12345" % _i, fill=(30, 30, 30))
+            from PIL import ImageFilter as _IF
+            assert ct.sharpness(_t) > 4 * ct.sharpness(_t.filter(_IF.GaussianBlur(3))), "резкость не отличает размытый снимок"
+            _j = ct.FocusJudge()
+            assert [_j.feed(x) for x in (300, 310, 305, 302)][-1] == 2 and _j.feed(20) == 0
+            assert [n for n, _im in ct.photo_variants(_t)] == ["orig", "flat", "hard"]
+            assert ct.split_paragraphs("a\n\nb") == ["a", "b"]
+            assert ct.camera_icon(48).size == (48, 48)
+            _hd, _rc = sc.compose_header(_I.open(sc.resource_path("st_header.png")).convert("RGB"), 574, "normal", "Фото")
+            assert _hd.size == (574, 108) and _rc[2] <= 574
+            try:                                                       # Windows читает мелкий текст с «фото» (если языки распознавания установлены)
+                _paras, _v, _sc = ct.read_photo(_t.resize((1800, 1000)), ["en-US"])
+                lines.append("OK camera OCR: variant %s, %d paragraphs, score %d" % (_v, len(_paras), _sc))
+            except Exception as _e:
+                lines.append("SKIP camera OCR: %s" % str(_e)[:80])
+            lines.append("OK camera: cv2 %s, sharpness, focus judge, variants, header" % _cv2.__version__)
+            r3 = tk.Tk()
+            class _A:                                                  # заглушка окна ScreenTranslator
+                root, target, ocr_tags, ui_lang = r3, "en", ["en-US"], "ru"
+                smart = staticmethod(lambda parts, t: list(parts))
+            ct.set_lang("ru")
+            cw = ct.CameraWindow(_A, lambda im: None)                  # без камеры на сервере: окно открывается и пишет «камера не найдена»
+            for _ in range(30):
+                r3.update(); time.sleep(0.05)
+            assert cw.win.winfo_exists() and cw.msg.get(), "окно камеры не открылось"
+            lines.append("OK camera window: %s" % cw.msg.get()[:50])
+            cw.close()
+            rw = ct.ResultWindow(_A, _t, lambda: None)
+            for _ in range(10):
+                r3.update(); time.sleep(0.05)
+            rw.t_src.insert("1.0", "Hello"); rw.zoom_by(1.2, text_only=True); rw.nb.select(1); r3.update(); rw.zoom_by(1.5); rw._img_wheel(type("E", (), {"delta": 120, "x": 50, "y": 50})())
+            assert rw.size > 13 and rw.zoom > rw.fit * 0.99
+            assert ct.translate_text(_A, "one\n\ntwo", "ru") == "one\n\ntwo"
+            rw.close(); r3.destroy()
+            lines.append("OK camera result window: zoom, texts")
             from sv import theme as svtheme
             rt = tk.Tk()
             rt.withdraw()

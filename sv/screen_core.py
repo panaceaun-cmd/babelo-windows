@@ -3581,6 +3581,41 @@ class PillBtn(_CanvasBase):
     config = configure
 
 
+def compose_header(ban0, W, state="normal", label="Photo", HH=108, CW=104, CH=92):
+    """Шапка ScreenTranslator одной картинкой: марка и баннер слева, справа большая кнопка с фотоаппаратом
+    на том же синем фоне. Возвращает (картинка RGB шириной W, прямоугольник кнопки (x0, y0, x1, y1))."""
+    from sv import theme as _th
+    avail = W - CW - 22
+    bh = max(40, int(avail * ban0.height / ban0.width))
+    bn = ban0.resize((avail, bh), Image.Resampling.LANCZOS)
+    im = Image.new("RGB", (W, HH))
+    y0 = (HH - bh) // 2
+    for y in range(HH):                              # выше и ниже баннера — продолжение его верхней и нижней строки
+        if y < y0 or y >= y0 + bh:
+            src_y = 0 if y < y0 else bh - 1
+            im.paste(bn.crop((0, src_y, avail, src_y + 1)), (0, y))
+    im.paste(bn, (0, y0))
+    for y in range(HH):                              # справа — тот же градиент, что на краю баннера
+        edge = bn.getpixel((avail - 1, min(bh - 1, max(0, y - y0))))
+        im.paste(edge, (avail, y, W, y + 1))
+    rgba = im.convert("RGBA")
+    hx = lambda c: "#%02x%02x%02x" % tuple(c)
+    pill = _th.pill_pil(hx((230, 100, 0)), hx((255, 190, 60)), hx((160, 70, 0)), state, CW, CH)
+    try:
+        from sv import camera_tr
+        ic = camera_tr.camera_icon(int(CH * 0.68))
+        pill.alpha_composite(ic, ((CW - ic.width) // 2, int(CH * 0.05) + (1 if state == "pressed" else 0)))
+        d = ImageDraw.Draw(pill)
+        f = get_font(find_font_path(True), 14)
+        tw = d.textlength(label, font=f)
+        d.text(((CW - tw) / 2, CH - 24), label, font=f, fill=(255, 255, 255, 255), stroke_width=1, stroke_fill=(120, 50, 0, 255))
+    except Exception:  # noqa: BLE001
+        pass
+    px, py = W - CW - 10, (HH - CH) // 2
+    rgba.alpha_composite(pill, (px, py))
+    return rgba.convert("RGB"), (px, py, px + CW, py + CH)
+
+
 class App:
     def __init__(self, forced_target=None, start_hidden=False, managed=False):
         self.managed = managed            # запущен главной программой при старте: без значка у часов, крестик только прячет окно, F8/F9 работают сразу
@@ -3596,6 +3631,7 @@ class App:
         self.engine = self.config.get("engine") if self.config.get("engine") in ENGINES else "auto"
         smart = SmartTranslator(lambda: self.engine,
                                 on_switch=lambda exc: self.events.put(("offline_used", exc)))
+        self.smart = smart                # тот же переводчик нужен окну камеры
         self.cache = TranslationCache(self.target,
                                       lambda texts, target: translate_keeping_names(texts, target, smart))
         self.offline_busy = False         # the built-in translator is being downloaded
@@ -3708,24 +3744,64 @@ class App:
             hdr_lb = tk.Label(head, image=self.banner_img, bg="#0a3cbe", bd=0)
             hdr_lb.pack(fill="x")
 
-            def fit_header(e=None):
-                """Баннер и фон шапки одного цвета: справа от картинки продолжается тот же синий градиент, без жёлтой полосы."""
+            from sv import theme as _th
+            self._cam_state = "normal"
+            self._cam_rect = (0, 0, 0, 0)
+            HH, CW, CH = 108, 104, 92
+
+            def compose(state="normal"):
+                W = head.winfo_width() - 6
+                if W < 200:
+                    return None
+                im, self._cam_rect = compose_header(ban0, W, state, "Фото" if self.ui_lang in ("ru", "uk", "be", "kk") else "Photo", HH, CW, CH)
+                return im
+
+            def fit_header(e=None, state=None):
                 try:
                     W = head.winfo_width() - 6
-                    if W < 100 or abs(W - self._hdr_w) < 3:
+                    st = state or self._cam_state
+                    if W < 200 or (state is None and abs(W - self._hdr_w) < 3):
                         return
                     self._hdr_w = W
-                    im = Image.new("RGB", (W, ban.height))
-                    im.paste(ban, (0, 0))
-                    if W > ban.width:
-                        col = ban.crop((ban.width - 1, 0, ban.width, ban.height)).resize((W - ban.width, ban.height))
-                        im.paste(col, (ban.width, 0))
-                    elif W < ban.width:
-                        im = ban.crop((0, 0, W, ban.height))
-                    self.banner_img = ImageTk.PhotoImage(im)
-                    hdr_lb.config(image=self.banner_img)
+                    im = compose(st)
+                    if im is not None:
+                        self.banner_img = ImageTk.PhotoImage(im)
+                        hdr_lb.config(image=self.banner_img)
                 except Exception:  # noqa: BLE001
                     pass
+
+            def over_cam(e):
+                x0, y0, x1, y1 = self._cam_rect
+                return x0 <= e.x <= x1 and y0 <= e.y <= y1
+
+            def cam_motion(e):
+                st = "active" if over_cam(e) else "normal"
+                hdr_lb.config(cursor="hand2" if st == "active" else "")
+                if st != self._cam_state:
+                    self._cam_state = st
+                    fit_header(state=st)
+
+            def cam_down(e):
+                if over_cam(e):
+                    self._cam_state = "pressed"
+                    fit_header(state="pressed")
+
+            def cam_up(e):
+                was = self._cam_state == "pressed"
+                self._cam_state = "active" if over_cam(e) else "normal"
+                fit_header(state=self._cam_state)
+                if was and over_cam(e):
+                    self.open_camera()
+
+            def cam_leave(e):
+                if self._cam_state != "normal":
+                    self._cam_state = "normal"
+                    fit_header(state="normal")
+            ban0 = Image.open(resource_path("st_header.png")).convert("RGB")
+            hdr_lb.bind("<Motion>", cam_motion)
+            hdr_lb.bind("<ButtonPress-1>", cam_down)
+            hdr_lb.bind("<ButtonRelease-1>", cam_up)
+            hdr_lb.bind("<Leave>", cam_leave)
             head.bind("<Configure>", fit_header)
         except Exception:  # noqa: BLE001
             tk.Label(head, text=APP_NAME, bg=P["head"], fg=P["border"], font=("Georgia", 22, "bold italic")).pack(side="left", padx=10)
@@ -3987,6 +4063,14 @@ class App:
             d = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "Babelo"
             d.mkdir(parents=True, exist_ok=True)
             (d / "win_st.txt").write_text(v)
+
+    def open_camera(self):
+        """Большая кнопка с фотоаппаратом: навести, поймать фокус, снять, прочитать текст и перевести."""
+        try:
+            from sv import camera_tr
+            camera_tr.open_camera(self)
+        except Exception:  # noqa: BLE001
+            log_error("camera", *sys.exc_info())
 
     def go_back(self):
         """«Назад»: окно прячется (F8/F9 остаются включены), открывается меню 4 программ."""
