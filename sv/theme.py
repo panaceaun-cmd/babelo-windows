@@ -212,6 +212,11 @@ def apply(root, style=DEFAULT_STYLE, dark=False):
     P.update(palette(style, dark))
     P["dark"] = dark
     BG, NAVY, GOLD, RED_BAR = P["bg"], P["heading"], P["head"], P["head"]
+    try:
+        from sv import icons
+        icons.install()
+    except Exception:
+        pass
     st = ttk.Style(root)
     try:
         st.theme_use("clam")

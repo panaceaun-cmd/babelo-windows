@@ -709,6 +709,19 @@ def run_subtitle_module():
                     b_ = sc.PillBtn(rt, "Тест", lambda: None, "green")
                     b_.config(text="Тест 2")
                     b_.destroy()
+                    ib = ttk.Button(rt, text="⚙ Настройки")                 # значки из набора вместо эмодзи
+                    assert str(ib.cget("image")) not in ("", "()") and ib.cget("text") == "Настройки", "значок кнопки не подключился"
+                    ib.config(text="▶ Старт")
+                    assert ib.cget("text") == "Старт"
+                    ib.config(text="Просто текст")
+                    assert ib.cget("text") == "Просто текст" and str(ib.cget("image")) in ("", "()"), "значок не снялся"
+                    kb = tk.Button(rt, text="⏸ Пауза")
+                    assert kb.cget("text") == "Пауза" and str(kb.cget("image")) not in ("", "()")
+                    pb = launcher.PillBtn(rt, "⟳ Обновить", lambda: None, "green")
+                    assert getattr(pb, "_icn", None) == "refresh", "значок PillBtn не подключился"
+                    pb.set_text("Без значка")
+                    for w_ in (ib, kb, pb):
+                        w_.destroy()
                     n_looks += 1
             old_t, old_d = CFG.get("theme"), CFG.get("dark")
             for key in THEMES:                                         # Video Translation: все темы в обоих режимах

@@ -1206,6 +1206,11 @@ def apply_theme(root):
             fn(*args, **kw)
         except Exception as e:
             log("оформление: %s" % e)
+    try:
+        from sv import icons as _ic
+        _ic.install()                                         # объёмные значки вместо эмодзи на кнопках
+    except Exception:
+        pass
     st = ttk.Style(root)
     S(st.theme_use, "clam")
     S(st.configure, ".", background=bg, foreground=fg, bordercolor=panel, lightcolor=panel, darkcolor=panel, focuscolor=bg)

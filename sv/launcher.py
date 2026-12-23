@@ -173,6 +173,13 @@ def pill_image(kind, w, h, hover=False, press=False):
     return ph
 
 
+try:
+    from sv import icons as _ic0
+    _ic0.install()
+except Exception:
+    pass
+
+
 class PillBtn(tk.Canvas):
     def __init__(self, parent, text, command, kind="navy", bg=BG, h=36):
         import tkinter.font as tkf
@@ -181,6 +188,19 @@ class PillBtn(tk.Canvas):
             tw = tkf.Font(font=f).measure(text)
         except Exception:
             tw = 8 * len(text)
+        try:
+            from sv import icons
+            self._icn, text = icons.split(text)
+            self._ih = h - 12
+            iw = icons.photo(self._icn, self._ih).width() + 6 if self._icn and icons.photo(self._icn, self._ih) else 0
+            if not iw:
+                self._icn = None
+        except Exception:
+            self._icn, iw = None, 0
+        try:
+            tw = tkf.Font(font=f).measure(text) + iw
+        except Exception:
+            pass
         w = max(70, tw + 36)
         super().__init__(parent, width=w, height=h, bg=bg, highlightthickness=0, bd=0, cursor="hand2")
         self._a = (text, command, kind, w, h, f)
@@ -192,8 +212,13 @@ class PillBtn(tk.Canvas):
         self._draw()
 
     def set_text(self, text):
+        try:
+            from sv import icons
+            self._icn, text = icons.split(text)
+        except Exception:
+            self._icn = None
         a = list(self._a); a[0] = text; self._a = tuple(a)
-        self.itemconfigure("t", text=text)
+        self._draw()
 
     def _set(self, hv, pr):
         self._hover, self._press = hv, pr
@@ -213,7 +238,26 @@ class PillBtn(tk.Canvas):
             self.create_image(0, 0, image=self._img, anchor="nw")
         except Exception:
             self.create_rectangle(1, 1, w - 1, h - 1, fill="#27406e", outline="")
-        self.create_text(w // 2, h // 2 + (1 if self._press else 0), text=text, fill=_PILL[kind][2], font=f, tags="t")
+        dy = 1 if self._press else 0
+        ph = None
+        if getattr(self, "_icn", None):
+            try:
+                from sv import icons
+                ph = icons.photo(self._icn, self._ih)
+            except Exception:
+                ph = None
+        if ph is not None:
+            import tkinter.font as tkf
+            try:
+                tw = tkf.Font(font=f).measure(text)
+            except Exception:
+                tw = 8 * len(text)
+            x0 = (w - (ph.width() + 6 + tw)) // 2
+            self._ph = ph
+            self.create_image(x0, h // 2 + dy, image=ph, anchor="w")
+            self.create_text(x0 + ph.width() + 6, h // 2 + dy, text=text, fill=_PILL[kind][2], font=f, anchor="w", tags="t")
+        else:
+            self.create_text(w // 2, h // 2 + dy, text=text, fill=_PILL[kind][2], font=f, tags="t")
 
 
 class Launcher:
