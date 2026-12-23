@@ -704,6 +704,8 @@ def run_subtitle_module():
             for stl in svtheme.STYLES:                                 # Subtitle Voice и ScreenTranslator: все стили в обоих режимах
                 for dk in (False, True):
                     svtheme.apply(rt, stl, dk)
+                    assert getattr(rt, "_round_imgs", None), "закруглённые кнопки и закладки не подключились"
+                    assert "Pill" in str(ttk.Style(rt).layout("Green.TButton")), "кнопка не стала закруглённой"
                     b_ = sc.PillBtn(rt, "Тест", lambda: None, "green")
                     b_.config(text="Тест 2")
                     b_.destroy()
