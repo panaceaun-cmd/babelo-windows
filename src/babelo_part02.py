@@ -973,6 +973,13 @@ class Engine:
             time.sleep(0.2)
         app.master.set(False)
         self.phase = 2
+        if app.master.info().find("ВЫКЛЮЧЕН") >= 0:                   # колонки остались выключенными (например, после сбоя) — озвучки не слышно, возвращаем звук
+            try:
+                app.master._endpoint().SetMute(0, None)
+                log("общий звук был выключен — включил, чтобы было слышно озвучку")
+            except Exception as e:
+                log("не удалось включить общий звук: %s" % e)
+        log("перед озвучкой отрезка: %s; голос: %s, громкость озвучки %s %%, скорость %s %%" % (app.master.info(), CFG.get("engine"), CFG.get("volume"), CFG.get("speed")))
         self.gate = True
         app.muter.mute()                                           # оригинал выключен, остаётся только голос перевода
         app.ui(app.subs.hide)

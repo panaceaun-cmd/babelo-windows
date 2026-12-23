@@ -474,6 +474,9 @@ class SpeechLine:
                 continue
             self.current = it
             self.app.ui(self.app.subs.show_sub, it.sub, "tr")
+            self.said = getattr(self, "said", 0) + 1
+            if self.said <= 6 or self.said % 10 == 0:
+                log("озвучка #%d: %s «%s»" % (self.said, "файл Edge/нейро" if it.mp3 else "голос Windows", (it.speak or "")[:40]))
             try:
                 self.tts.say_now(it.speak, CFG["target"], int(min(220, max(it.pct, int(CFG["speed"])) * max(1.0, rate))), it.mp3)
             except Exception as e:

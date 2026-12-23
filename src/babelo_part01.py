@@ -17,7 +17,7 @@ if os.name != "nt":
     print("Video Translation работает только в Windows")
     sys.exit(1)
 
-APP_VERSION = "2026-12-23.13"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
+APP_VERSION = "2026-12-23.14"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
 
 
 def _overlay_bootstrap():
@@ -1656,6 +1656,14 @@ class MasterMute:
         from comtypes import CLSCTX_ALL
         iface = dev.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None)
         return ctypes.cast(iface, ctypes.POINTER(IAudioEndpointVolume))
+
+    def info(self):
+        """Для журнала: выключен ли звук колонок и какая громкость (чтобы понять, почему не слышно озвучку)."""
+        try:
+            ep = self._endpoint()
+            return "общий звук %s, громкость %d %%" % ("ВЫКЛЮЧЕН" if ep.GetMute() else "включён", int(round(ep.GetMasterVolumeLevelScalar() * 100)))
+        except Exception as e:
+            return "общий звук: не удалось узнать (%s)" % e
 
     def set(self, mute):
         try:
