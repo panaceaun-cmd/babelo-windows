@@ -267,7 +267,7 @@ class Launcher:
             bp = _asset("banner_main.png")                         # та же шапка, что на Android: марка слева + баннер, пропорции 4,8:1
             if bp:
                 bim = Image.open(bp).convert("RGB")
-                nw = min(W - 40, int(hh * 1.25 * bim.width / bim.height))
+                nw = min(W - 40, int(hh * 1.0 * bim.width / bim.height))
                 self.banner_img = ImageTk.PhotoImage(bim.resize((nw, int(nw * bim.height / bim.width)), Image.LANCZOS))
         except Exception:
             self.banner_img = None
