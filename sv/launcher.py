@@ -258,8 +258,9 @@ class Launcher:
         self._size = (W, H)
         actions, hotkey = self.actions, self.hotkey
         hh = int(max(70, min(150, H * 0.14)))                     # высота шапки с баннером
-        foot_h = 120 + (150 if "mode" in actions else 0)
-        ch = int(max(84, min(230, (H - hh - foot_h - 5 * 10) / 4)))
+        mh_ = int(max(70, min(120, H * 0.10)))                    # высота картинок Онлайн/Офлайн
+        foot_h = 230 + (mh_ + 75 if "mode" in actions else 0)     # низ: режим + клавиша + три ряда кнопок — всё должно влезать
+        ch = int(max(64, min(230, (H - hh - 14 - foot_h - 4 * 10) / 4)))
         bw = W - 40
         self.imgs = {}
         self.banner_img = None
@@ -297,7 +298,7 @@ class Launcher:
             tk.Label(mbox, text="Режим перевода (для всех направлений)", bg=BG, fg="#ffd86b", font=("Segoe UI", 11, "bold")).pack()
             mrow = tk.Frame(mbox, bg=BG)
             mrow.pack(pady=4)
-            mh = int(max(80, min(130, H * 0.12)))
+            mh = mh_
             self.mode_imgs, self.mode_frames = {}, {}
             for off, fname, cap in ((False, "btn_online.png", "Онлайн — ничего скачивать не нужно"), (True, "btn_offline.png", "Офлайн — работает без интернета")):
                 fr = tk.Frame(mrow, bg=BG, padx=4, pady=4, cursor="hand2")
