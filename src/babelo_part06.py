@@ -1390,6 +1390,8 @@ class App:
                 pass
             self.root.after(300, self.show_launcher)
         self.root.after(50, self._poll)
+        if CFG.get("screen_background", True) and getattr(sys, "frozen", False) and not any(a.startswith("--") and "test" in a for a in sys.argv):
+            self.root.after(2500, self.start_screen_background)     # ScreenTranslator стартует вместе с программой: F8/F9 сразу активны, значка у часов нет
 
     # --- безопасный вызов из любых потоков
     def ui(self, fn, *args):
@@ -2018,6 +2020,31 @@ class App:
             self.refresh_models_state()
             self.set_status("Онлайн-режим: нужен интернет, модели скачивать не нужно.")
 
+    def start_screen_background(self):
+        """ScreenTranslator в фоне (окно спрятано, значка у часов нет): F8 и F9 работают сразу, как F10 и F11."""
+        import subprocess
+        if self.screen_active():
+            return
+        try:
+            cmd = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, os.path.abspath(sys.argv[0])]
+            env = dict(os.environ)
+            env["BABELO_OVERLAY"] = "1"
+            self.screen_proc = subprocess.Popen(cmd + ["--screen", "--hidden"], env=env, close_fds=True, creationflags=0x08000000 if os.name == "nt" else 0)
+            log("ScreenTranslator запущен в фоне (F8 — живой перевод, F9 — снимок экрана)")
+        except Exception as e:
+            log("ScreenTranslator в фоне не запустился: %s" % e)
+
+    def close_screen(self):
+        """Закрывает фоновый ScreenTranslator (вместе с его вспомогательными процессами)."""
+        p = getattr(self, "screen_proc", None)
+        if p is not None and p.poll() is None:
+            try:
+                import subprocess
+                subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], creationflags=0x08000000 if os.name == "nt" else 0, timeout=8,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except Exception as e:
+                log("закрытие ScreenTranslator: %s" % e)
+
     def screen_active(self):
         p = getattr(self, "screen_proc", None)
         return p is not None and p.poll() is None
@@ -2329,6 +2356,7 @@ class App:
             self.subs.hide()
             self.browser.close()
             NEURAL.close()
+            self.close_screen()
         except Exception as e:
             log("перезапуск: %s" % e)
         try:
@@ -2585,6 +2613,7 @@ class App:
             self.remember_all_geometry()
             self.browser.close()
             NEURAL.close()
+            self.close_screen()
             save_settings()
             try:
                 self.tray.stop()

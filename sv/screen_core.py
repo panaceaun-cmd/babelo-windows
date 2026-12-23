@@ -3576,7 +3576,8 @@ class PillBtn(_CanvasBase):
 
 
 class App:
-    def __init__(self, forced_target=None, start_hidden=False):
+    def __init__(self, forced_target=None, start_hidden=False, managed=False):
+        self.managed = managed            # запущен главной программой при старте: без значка у часов, крестик только прячет окно, F8/F9 работают сразу
         import tkinter as tk
         from tkinter import ttk
         self.tk, self.ttk = tk, ttk
@@ -3617,13 +3618,18 @@ class App:
         self.root.protocol("WM_DELETE_WINDOW", self.hide_window)
         seed_shared_language(self.config)
         if not self.config.get("native_lang"):
-            self.ask_native_language()
+            if managed:                   # при старте вместе с главной программой вопросов не задаём
+                self.config.update({"native_lang": self.ui_lang, "target_lang": self.config.get("target_lang") or self.ui_lang})
+                save_config(self.config)
+            else:
+                self.ask_native_language()
         self.frame = None
         self._build()
         self._start_tray()
-        if start_hidden and self.tray is not None:
+        hide0 = start_hidden and (self.tray is not None or managed)
+        if hide0:
             self.root.withdraw()
-        self.win_state("hidden" if (start_hidden and self.tray is not None) else "shown")
+        self.win_state("hidden" if hide0 else "shown")
         self.banner = StatusBanner(self)
         self.root.after(50, self._poll)
         self.root.after(100, self._load_languages)
@@ -3682,7 +3688,7 @@ class App:
         frame.pack(fill="both", expand=True)
         width = 560
 
-        # header like in the other programs: the trade mark on the left, the banner in the centre
+        # шапка: торговая марка на чёрном слева, баннер Screen Translator справа (одна картинка, как в Video Translation)
         head = tk.Frame(frame, bg=P["head"], highlightbackground=P["border"], highlightthickness=3)
         head.pack(fill="x", pady=(0, 8))
         hrow = tk.Frame(head, bg=P["head"])
@@ -3690,18 +3696,10 @@ class App:
         self.logo_img = self.banner_img = None
         try:
             from PIL import ImageTk
-            logo = Image.open(resource_path("logo.png")).convert("RGBA")
-            logo.thumbnail((150, 70), Image.Resampling.LANCZOS)
-            self.logo_img = ImageTk.PhotoImage(logo)
-            tk.Label(hrow, image=self.logo_img, bg="white", bd=0).pack(side="left", padx=8, pady=6)
-        except Exception:  # noqa: BLE001
-            pass
-        try:
-            from PIL import ImageTk
-            ban = Image.open(resource_path("st_banner.jpg")).convert("RGB")
-            ban.thumbnail((420, 130), Image.Resampling.LANCZOS)
+            ban = Image.open(resource_path("st_header.png")).convert("RGB")
+            ban.thumbnail((640, 140), Image.Resampling.LANCZOS)
             self.banner_img = ImageTk.PhotoImage(ban)
-            tk.Label(hrow, image=self.banner_img, bg=P["head"], bd=0).pack(side="left", expand=True, fill="x", pady=2)
+            tk.Label(hrow, image=self.banner_img, bg=P["head"], bd=0).pack(side="left", padx=4, pady=3)
         except Exception:  # noqa: BLE001
             tk.Label(hrow, text=APP_NAME, bg=P["head"], fg=P["border"], font=("Georgia", 22, "bold italic")).pack(side="left", padx=10)
         self.gear_btn = PillBtn(hrow, "⚙", lambda: self.nb.select(1), "navy", width=4)
@@ -3710,11 +3708,11 @@ class App:
         # main buttons in the form of Video Translation
         row = ttk.Frame(frame)
         row.pack(fill="x", pady=(0, 8))
-        PillBtn(row, "◀ Super Translation (F10)", back_to_menu, "navy").pack(side="left", padx=(0, 6))
+        PillBtn(row, "◀ Назад", self.go_back, "gold").pack(side="left", padx=(0, 6))
         self.live_btn = PillBtn(row, tr("live_off_btn") if self.live else tr("live_on_btn"), self.toggle_live, "green")
         self.live_btn.pack(side="left", padx=(0, 6))
         PillBtn(row, "📸 " + tr("menu_snap"), self.on_snapshot, "orange").pack(side="left", padx=(0, 6))
-        PillBtn(row, "✖", self.quit, "red", width=4).pack(side="right")
+        PillBtn(row, "✖", self.hide_window if self.managed else self.quit, "red", width=4).pack(side="right")
 
         nb = self.nb = ttk.Notebook(frame)
         nb.pack(fill="both", expand=True)
@@ -3789,8 +3787,9 @@ class App:
         label(page2, "").config(textvariable=self.ocr_list)
         label(page2, tr("ocr_hint"), muted=True, pady=(0, 10))
         self.autostart_var = tk.BooleanVar(value=autostart_enabled())
-        ttk.Checkbutton(page2, text=tr("autostart"), variable=self.autostart_var, command=self._on_autostart).pack(anchor=anchor)
-        if self.tray is not None or self._tray_possible():
+        if not self.managed:              # под главной программой запуск вместе с Windows общий
+            ttk.Checkbutton(page2, text=tr("autostart"), variable=self.autostart_var, command=self._on_autostart).pack(anchor=anchor)
+        if not self.managed and (self.tray is not None or self._tray_possible()):
             label(page2, tr("tray_hint"), muted=True, pady=(2, 6))
         nb.select(tab)
         self._fill_ocr_languages()
@@ -3962,9 +3961,15 @@ class App:
             d.mkdir(parents=True, exist_ok=True)
             (d / "win_st.txt").write_text(v)
 
+    def go_back(self):
+        """«Назад»: окно прячется (F8/F9 остаются включены), открывается меню 4 программ."""
+        self.win_state("closed")
+        self.root.withdraw()
+        back_to_menu()
+
     def hide_window(self):
         self.win_state("closed")                      # крестик: F10 главной программы снова открывает меню 4 программ
-        if self.tray is None:
+        if self.tray is None and not self.managed:
             self.quit()
         else:
             self.root.withdraw()
@@ -4009,7 +4014,7 @@ class App:
         )
 
     def _start_tray(self):
-        if not self._tray_possible():
+        if self.managed or not self._tray_possible():      # под главной программой отдельного значка у часов нет
             return
         try:
             import pystray
@@ -4636,6 +4641,7 @@ def main():
     p.add_argument("--to", default=None,
                    help="translate into this language (overrides the choice in the window), e.g. ru, de, zh-CN")
     p.add_argument("--tray", action="store_true", help="start hidden in the notification area")
+    p.add_argument("--hidden", action="store_true", help="started by the main program: hidden, no tray icon, hotkeys active")
     p.add_argument("--setup-offline", action="store_true",
                    help="download the built-in translator (no internet needed afterwards) and exit")
     args = p.parse_args()
@@ -4644,6 +4650,8 @@ def main():
         run_offline_setup()
         return
     if not acquire_single_instance():
+        if args.hidden:               # уже работает (например, старый значок у часов): молча выходим
+            return
         import tkinter as tk
         from tkinter import messagebox
         set_ui_language(pick_ui_language(load_config()))
@@ -4652,7 +4660,11 @@ def main():
         messagebox.showinfo(tr("app_title"), tr("already_running"), parent=root)
         root.destroy()
         return
-    App(forced_target=args.to, start_hidden=args.tray).run()
+    if args.hidden:
+        with contextlib.suppress(Exception):
+            if autostart_enabled():   # отдельный автозапуск больше не нужен: ScreenTranslator стартует вместе с главной программой
+                set_autostart(False)
+    App(forced_target=args.to, start_hidden=args.tray or args.hidden, managed=args.hidden).run()
 
 
 if __name__ == "__main__":

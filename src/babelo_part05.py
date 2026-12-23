@@ -73,6 +73,7 @@ def start_tray(app):
             pystray.MenuItem("Открыть Super Translation Panacea", lambda: app.ui(app.show_main), default=True),
             pystray.MenuItem("Меню Super Translation", lambda: app.ui(app.show_launcher)),
             pystray.MenuItem("Subtitle Voice — перевод субтитров", lambda: app.ui(app.open_subtitle_voice)),
+            pystray.MenuItem("ScreenTranslator — перевод экрана (F8 / F9)", lambda: app.ui(app.open_screen)),
             pystray.MenuItem("Окно настроек (F10)", lambda: app.ui(app.menu.show)),
             pystray.MenuItem("Включить / выключить перевод", lambda: app.ui(app.toggle_translation)),
             pystray.MenuItem("Открыть встроенный браузер", lambda: app.ui(app.browser_open, "")),
