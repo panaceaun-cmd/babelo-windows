@@ -3601,14 +3601,19 @@ def compose_header(ban0, W, state="normal", label="Photo", HH=108, CW=104, CH=92
     rgba = im.convert("RGBA")
     hx = lambda c: "#%02x%02x%02x" % tuple(c)
     pill = _th.pill_pil(hx((230, 100, 0)), hx((255, 190, 60)), hx((160, 70, 0)), state, CW, CH)
-    try:
-        from sv import camera_tr
-        ic = camera_tr.camera_icon(int(CH * 0.68))
-        pill.alpha_composite(ic, ((CW - ic.width) // 2, int(CH * 0.05) + (1 if state == "pressed" else 0)))
-        d = ImageDraw.Draw(pill)
-        f = get_font(find_font_path(True), 14)
-        tw = d.textlength(label, font=f)
-        d.text(((CW - tw) / 2, CH - 24), label, font=f, fill=(255, 255, 255, 255), stroke_width=1, stroke_fill=(120, 50, 0, 255))
+    try:                                             # фотоаппарат — та самая картинка с баннера
+        sx = ban0.width / 1067.0
+        pic = ban0.crop((int(378 * sx), int(10 * sx), int(542 * sx), int(170 * sx)))
+        iw, ih = CW - 14, CH - 12
+        k = min(iw / pic.width, ih / pic.height)
+        pic = pic.resize((max(1, int(pic.width * k)), max(1, int(pic.height * k))), Image.Resampling.LANCZOS)
+        S = 4
+        mask = Image.new("L", (pic.width * S, pic.height * S), 0)
+        ImageDraw.Draw(mask).rounded_rectangle([0, 0, pic.width * S - 1, pic.height * S - 1], radius=14 * S, fill=255)
+        mask = mask.resize(pic.size, Image.LANCZOS)
+        tile = Image.new("RGBA", pic.size, (0, 0, 0, 0))
+        tile.paste(pic.convert("RGBA"), (0, 0), mask)
+        pill.alpha_composite(tile, ((CW - pic.width) // 2, (CH - pic.height) // 2 + (1 if state == "pressed" else 0)))
     except Exception:  # noqa: BLE001
         pass
     px, py = W - CW - 10, (HH - CH) // 2
