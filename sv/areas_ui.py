@@ -138,7 +138,7 @@ class AreasMixin:
     # ---- интерфейс ----
     def build_areas_tab(self, nb):
         f = ttk.Frame(nb)
-        nb.add(f, text="Субтитры")
+        nb.add(f, text="🎯 Субтитры")
         lf = ttk.LabelFrame(f, text="Сохранённые области субтитров (выбор мышкой сразу применяется)")
         lf.pack(fill="x", padx=8, pady=8)
         self.area_list = tk.Listbox(lf, height=6, exportselection=False, font=("Segoe UI", 11), activestyle="none")

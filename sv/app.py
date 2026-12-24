@@ -194,7 +194,7 @@ class App(ExtrasMixin, AreasMixin, ProfilesMixin):
         ttk.Button(row, text="◀ Назад", command=self.back_to_menu, style="Navy.TButton").pack(side="left", padx=(0, 6))
         self.start_btn = ttk.Button(row, command=self.toggle, style="Green.TButton")
         self.start_btn.pack(side="left")
-        ttk.Button(row, text="Выбрать область субтитров", command=self.pick_region, style="Orange.TButton").pack(side="left", padx=8)
+        ttk.Button(row, text="🎯 Выбрать область субтитров", command=self.pick_region, style="Orange.TButton").pack(side="left", padx=8)
         ttk.Button(row, text="📄 Читать документ…", command=self.open_doc_reader, style="Purple.TButton").pack(side="left")
         ttk.Button(row, text="✖ Закрыть программу полностью", command=self.close_all, style="Red.TButton").pack(side="right")
         self.region_var = tk.StringVar()
@@ -255,7 +255,7 @@ class App(ExtrasMixin, AreasMixin, ProfilesMixin):
 
     def build_voice_tab(self, nb):
         f = ttk.Frame(nb)
-        nb.add(f, text="Голос")
+        nb.add(f, text="🔊 Голос")
 
         mode = ttk.LabelFrame(f, text="Режим озвучки")
         mode.pack(fill="x", padx=8, pady=8)
@@ -275,7 +275,7 @@ class App(ExtrasMixin, AreasMixin, ProfilesMixin):
         ttk.Label(vf, textvariable=self.voice_status, wraplength=520, justify="left").pack(anchor="w", padx=10)
         dlrow = ttk.Frame(vf)
         dlrow.pack(fill="x", padx=10, pady=(4, 8))
-        self.dl_btn = ttk.Button(dlrow, text="Скачать голос", command=self.download_selected)
+        self.dl_btn = ttk.Button(dlrow, text="⬇ Скачать голос", command=self.download_selected)
         self.dl_btn.pack(side="left")
         self.dl_bar = ttk.Progressbar(dlrow, maximum=100, length=220)
         self.dl_bar.pack(side="left", padx=10)
@@ -289,7 +289,7 @@ class App(ExtrasMixin, AreasMixin, ProfilesMixin):
 
     def build_ocr_tab(self, nb):
         f = ttk.Frame(nb)
-        nb.add(f, text="Распознавание")
+        nb.add(f, text="🎚 Распознавание")
         sf = ttk.LabelFrame(f, text="Чтение текста с экрана")
         sf.pack(fill="x", padx=8, pady=8)
         self.slider(sf, "Порог яркости (0 = выкл.)", "threshold", 0, 255, "", step=5)
@@ -299,11 +299,11 @@ class App(ExtrasMixin, AreasMixin, ProfilesMixin):
         self.check(sf, "Не читать имя говорящего в начале строки («Артур: …»)", "skip_speaker_name")
         self.check(sf, "Не повторять уже озвученные фразы", "dedupe")
         self.slider(sf, "Сколько фраз помнить", "dedupe_memory", 20, 1000, "", step=10)
-        ttk.Button(sf, text="Забыть озвученные фразы", command=self.forget_phrases).pack(anchor="w", padx=10, pady=(2, 8))
+        ttk.Button(sf, text="🧹 Забыть озвученные фразы", command=self.forget_phrases).pack(anchor="w", padx=10, pady=(2, 8))
         ttk.Label(f, text="Если текст распознаётся с ошибками, подвигайте «Порог яркости»\n"
                           "(для белых субтитров обычно 150–210) и нажмите проверку.",
                   justify="left").pack(anchor="w", padx=12, pady=4)
-        ttk.Button(f, text="Проверить распознавание", command=self.test_ocr).pack(anchor="w", padx=8, pady=8)
+        ttk.Button(f, text="✔ Проверить распознавание", command=self.test_ocr).pack(anchor="w", padx=8, pady=8)
 
     def build_look_frame(self, f):
         lf = ttk.LabelFrame(f, text="Оформление")
@@ -362,7 +362,7 @@ class App(ExtrasMixin, AreasMixin, ProfilesMixin):
 
     def build_app_tab(self, nb):
         f = ttk.Frame(nb)
-        nb.add(f, text="Программа")
+        nb.add(f, text="⚙ Программа")
         self.build_look_frame(f)
         hf = ttk.LabelFrame(f, text="Горячая клавиша")
         hf.pack(fill="x", padx=8, pady=8)
@@ -417,9 +417,9 @@ class App(ExtrasMixin, AreasMixin, ProfilesMixin):
 
         bf = ttk.Frame(f)
         bf.pack(fill="x", padx=8, pady=10)
-        ttk.Button(bf, text="Папка с голосами", command=lambda: self.open_folder(VOICES_DIR)).pack(side="left")
-        ttk.Button(bf, text="Папка настроек и журнала", command=lambda: self.open_folder(DATA_DIR)).pack(side="left", padx=8)
-        ttk.Button(bf, text="Закрыть программу полностью", command=self.close_all).pack(side="right")
+        ttk.Button(bf, text="📂 Папка с голосами", command=lambda: self.open_folder(VOICES_DIR)).pack(side="left")
+        ttk.Button(bf, text="📁 Папка настроек и журнала", command=lambda: self.open_folder(DATA_DIR)).pack(side="left", padx=8)
+        ttk.Button(bf, text="✖ Закрыть программу полностью", command=self.close_all).pack(side="right")
 
     # ------------------------------------------------------------------ состояние
     def _overlay_from_thread(self, rect, text):

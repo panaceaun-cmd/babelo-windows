@@ -45,7 +45,7 @@ class ExtrasMixin:
 
     def build_lang_tab(self, nb):
         f = ttk.Frame(nb)
-        nb.add(f, text="Язык и перевод")
+        nb.add(f, text="🌐 Язык и перевод")
 
         lf = ttk.LabelFrame(f, text="Языки")
         lf.pack(fill="x", padx=8, pady=6)
@@ -97,7 +97,7 @@ class ExtrasMixin:
         ke.pack(side="left")
         ke.bind("<KeyRelease>", lambda e_: self.on_online())
         ke.bind("<Control-KeyPress>", lambda ev: (ke.event_generate("<<Paste>>"), "break")[1] if ev.keycode == 86 else None)
-        ttk.Button(kr, text="Проверить", command=self.test_online).pack(side="left", padx=8)
+        ttk.Button(kr, text="✔ Проверить", command=self.test_online).pack(side="left", padx=8)
         ttk.Label(of, justify="left", wraplength=560,
                   text="Онлайн-перевод заметно точнее офлайн-перевода (особенно с испанского). Текст субтитров отправляется "
                        "на сервер выбранной службы. Без интернета, при ошибке ключа или лимите программа сама на 30 секунд "
@@ -466,7 +466,7 @@ class ExtrasMixin:
 
     def build_update_tab(self, nb):
         f = ttk.Frame(nb)
-        nb.add(f, text="Обновления")
+        nb.add(f, text="⟳ Обновления")
 
         vf = ttk.LabelFrame(f, text="Версия")
         vf.pack(fill="x", padx=8, pady=8)

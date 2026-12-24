@@ -172,7 +172,7 @@ def _round_widgets(root, st, dark):
             continue
         st.layout(name, [(el, {"sticky": "nswe", "children": [("Button.padding", {"sticky": "nswe", "children": [
             ("Button.label", {"sticky": "nswe"})]})]})])
-        st.configure(name, padding=(18, 8), anchor="center", foreground="white", font=("Segoe UI", 10, "bold"))
+        st.configure(name, padding=(20, 11), anchor="center", foreground="white", font=("Segoe UI", 11, "bold"))
     sel_top, sel_bot = ("#ffe45c", "#ffc800") if not dark else (P["sel"], P["sel"])
     if not dark:
         sel_top, sel_bot = _mix(_hex(P["head"]), (255, 255, 255), 0.35), P["head"]
@@ -187,7 +187,7 @@ def _round_widgets(root, st, dark):
                           border=(16, 16, 16, 2), sticky="nswe")
         st.layout("TNotebook.Tab", [("RTab%d" % g, {"sticky": "nswe", "children": [("Notebook.padding", {"side": "top", "sticky": "nswe", "children": [
             ("Notebook.label", {"side": "top", "sticky": ""})]})]})])
-        st.configure("TNotebook.Tab", padding=(18, 10), font=("Segoe UI", 11, "bold"), foreground=P["tab_fg"])
+        st.configure("TNotebook.Tab", padding=(20, 12), font=("Segoe UI", 12, "bold"), foreground=P["tab_fg"])
         st.map("TNotebook.Tab", foreground=[("selected", "#14213d" if not dark else P["sel_fg"])],
                expand=[("selected", (0, 2, 0, 0))])
     except Exception:

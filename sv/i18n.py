@@ -401,6 +401,14 @@ def T(s):
     out = _t(s)
     if out == s and _FB is not None and _lang not in ("en", "es"):
         out = _t(s, 0, _FB)                 # нет перевода на этот язык - показываем английский
+    if out == s:
+        m = re.match(r"^(\S{1,2}\s+)(\S.*)$", s, re.S)          # «🔊 Голос»: значок отдельно, переводится только название
+        if m and not m.group(1)[0].isalnum():
+            rest = _t(m.group(2))
+            if rest == m.group(2) and _FB is not None and _lang not in ("en", "es"):
+                rest = _t(m.group(2), 0, _FB)
+            if rest != m.group(2):
+                return m.group(1) + rest
     return out
 
 

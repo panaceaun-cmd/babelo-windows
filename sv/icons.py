@@ -10,7 +10,7 @@ GLYPHS = {
     "🕘": "history", "⚡": "star", "🩺": "info", "ℹ": "info", "✖": "close", "✕": "close", "✔": "check", "✅": "check",
     "▶": "play", "⏯": "play", "⏸": "pause", "■": "stop", "⏹": "stop", "●": "record", "➕": "docadd",
     "🗑": "broom", "🧹": "broom", "📂": "folder", "📁": "folder", "⛶": "expand", "🎯": "expand", "📸": "expand",
-    "🔊": "volume", "🗣": "volume", "🎙": "mic", "🎤": "mic", "🎓": "cap", "🎧": "speaker", "🌐": "globe", "❓": "help",
+    "🔊": "volume", "🎚": "sliders", "⬇": "docadd", "🗣": "volume", "🎙": "mic", "🎤": "mic", "🎓": "cap", "🎧": "speaker", "🌐": "globe", "❓": "help",
 }
 _cache = {}
 _gens = [0]
@@ -69,7 +69,7 @@ def is_back(text):
     return isinstance(text, str) and text.strip().replace("◀", "").strip().lower() == "назад" and "◀" in text
 
 
-def _apply(widget, kw, h=22):
+def _apply(widget, kw, h=26):
     """Подготавливает параметры кнопки: text -> (картинка + остаток текста)."""
     text = kw.get("text")
     if not isinstance(text, str) or kw.get("image") not in (None, ""):
@@ -143,7 +143,7 @@ def install():
             t = kw.get("text")
             if isinstance(t, str) and kw.get("image") in (None, ""):
                 name, rest = split(t)
-                img = photo(name, 24) if name else None
+                img = photo(name, 32) if name else None
                 if img is not None:
                     if not hasattr(self, "_tab_ics"):
                         self._tab_ics = []
