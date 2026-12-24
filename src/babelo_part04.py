@@ -872,7 +872,11 @@ class BuiltinBrowser:
                 self.remember_window()
             time.sleep(0.8)
         self.alive = False
-        log("встроенный браузер закрыт")
+        try:
+            log("встроенный браузер закрыт (код выхода процесса: %s; порт отладки %d; программа: %s; профиль: %s)" % (
+                None if self.proc is None else self.proc.poll(), self.port, self.exe, self.profile))
+        except Exception:
+            log("встроенный браузер закрыт")
 
     def _page(self):
         pages = [p for p in self.pages.values() if p.ws is not None]

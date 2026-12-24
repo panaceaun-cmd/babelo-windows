@@ -421,6 +421,8 @@ class Engine:
                 pause_frames = max(1, int(CFG["pause_ms"] // 100))
                 if silent < pause_frames and n_samples <= max_sec * 16000:
                     continue
+                if prep and CFG["mode"] != "live" and (n_samples - silent * 1600) < 2.5 * 16000 and silent < pause_frames * 3 and n_samples <= max_sec * 16000:
+                    continue                                          # не дробим речь на обрывки по 1–2 слова: каждый обрывок стоит целого прохода модели
                 audio = np.concatenate(buf)
                 trail = silent * 100
                 buf, n_samples, silent = [], 0, 0

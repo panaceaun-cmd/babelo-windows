@@ -17,7 +17,7 @@ if os.name != "nt":
     print("Video Translation работает только в Windows")
     sys.exit(1)
 
-APP_VERSION = "2026-12-24.15"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
+APP_VERSION = "2026-12-24.16"      # версия кода (дата.номер): обновление «поверх» ставится, только если оно новее
 
 
 def _overlay_bootstrap():
@@ -665,6 +665,10 @@ class ModelHub:
     def load(self, size, threads):
         if online_mode() and not self.force_local:
             return
+        try:                                                       # распознавание — самое тяжёлое: берём не меньше потоков, чем рекомендует ПК (старое значение 4 на 16 ядрах тормозило)
+            threads = max(int(threads), int(hw_recommend()["threads"]))
+        except Exception:
+            pass
         with self.lock:
             from faster_whisper import WhisperModel
             key = (size, threads)
@@ -727,7 +731,20 @@ class ModelHub:
         segs, info = w.transcribe(audio.astype(np.float32), language=wl, beam_size=1, best_of=1,
                                              temperature=0.0, vad_filter=False, condition_on_previous_text=False,
                                              without_timestamps=True)
-        text = " ".join(s.text.strip() for s in segs).strip()
+        keep = []
+        short = len(audio) < 3 * 16000
+        for sg in segs:                                            # музыка и шум: Whisper «слышит» обрывки вроде «de la ciudad de» — отбрасываем неуверенные куски
+            try:
+                if getattr(sg, "no_speech_prob", 0.0) > 0.6 and getattr(sg, "avg_logprob", 0.0) < -0.5:
+                    continue
+                if getattr(sg, "avg_logprob", 0.0) < (-0.85 if short else -1.2):
+                    continue
+                if getattr(sg, "compression_ratio", 0.0) > 2.4:
+                    continue
+            except Exception:
+                pass
+            keep.append(sg.text.strip())
+        text = " ".join(keep).strip()
         return text, WHISPER_BACK.get(info.language, info.language)
 
     # --- перевод
