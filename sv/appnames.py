@@ -1,6 +1,6 @@
 """Названия четырёх программ в меню выбора — на языке меню пользователя (talk, video, subs, screen, «скоро», «идёт»)."""
 N = {
- "ru": ("Говорящий переводчик", "Перевод видео", "Озвучка субтитров", "Переводчик экрана", "скоро", "идёт"),
+ "ru": ("Говорящий переводчик", "Перевод видео", "Озвучка субтитров и книг", "Переводчик экрана", "скоро", "идёт"),
  "en": ("Talking Translator", "Video Translation", "Subtitle Voice", "Screen Translator", "soon", "running"),
  "es": ("Traductor parlante", "Traducción de vídeo", "Voz de subtítulos", "Traductor de pantalla", "pronto", "en curso"),
  "de": ("Sprechender Übersetzer", "Videoübersetzung", "Untertitel-Vorlesen", "Bildschirmübersetzer", "bald", "läuft"),
