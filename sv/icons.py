@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 GLYPHS = {
-    "⚙": "gear", "⟳": "refresh", "↺": "refresh", "🔄": "refresh", "📖": "doc", "📄": "doc", "📜": "doc", "📋": "doc", "✏": "doc", "✎": "doc",
+    "⚙": "gear", "⟳": "refresh", "↺": "refresh", "🔄": "refresh", "📖": "doc", "📄": "doc", "📜": "doc", "📋": "doc", "✏": "pencil", "✎": "pencil",
     "🕘": "history", "⚡": "star", "🩺": "info", "ℹ": "info", "✖": "close", "✕": "close", "✔": "check", "✅": "check",
     "▶": "play", "⏯": "play", "⏸": "pause", "■": "stop", "⏹": "stop", "●": "record", "➕": "docadd",
     "🗑": "broom", "🧹": "broom", "📂": "folder", "📁": "folder", "⛶": "expand", "🎯": "expand", "📸": "expand",

@@ -119,6 +119,9 @@ class TalkWindow:
     def __init__(self, root, api):
         self.root, self.api = root, api
         self.cfg = api.cfg.setdefault("talk", {})
+        if not self.cfg.get("look_v2"):                                   # новое умолчание: зелёный стиль, светлый режим
+            self.cfg["style"], self.cfg["dark"], self.cfg["look_v2"] = 0, False, True
+            api.save()
         self.codes = list(api.langs.keys())
         self.src = self.cfg.get("src", "ru") if self.cfg.get("src") in api.langs else "ru"
         self.dst = self.cfg.get("dst", "en") if self.cfg.get("dst") in api.langs else "en"
@@ -142,7 +145,7 @@ class TalkWindow:
 
     @property
     def dark(self):
-        return self.cfg.get("dark", True)
+        return self.cfg.get("dark", False)
 
     def pal(self):
         _n, main, light, deep = self.style
@@ -307,7 +310,7 @@ class TalkWindow:
             self.big[side] = CText(c, c.create_text(0, 0, text="", anchor="center", justify="center", font=("Segoe UI", 18, "bold"),
                                                     fill="#ffffff" if side == 0 else P["text"], tags="big"))
             c.create_text(0, 0, text="нажмите микрофон и говорите", anchor="s", font=("Segoe UI", 8), fill=P["sub"] if side else _mix(P["panel"], "#ffffff", 0.6), tags="cap")
-            eph = self.iph("doc", 40)
+            eph = self.iph("pencil", 40)
             if eph is not None:
                 c.create_image(0, 0, image=eph, tags="edit")
             elif gfx is not None:
