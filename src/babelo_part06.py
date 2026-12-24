@@ -2647,7 +2647,17 @@ class App:
         except Exception:
             pass
         self.set_status("Перевод выключен. F10 — включить.")
-        self.release_job = self.root.after(180000, HUB.release)    # освободить память через 3 минуты
+        if self.release_job:                                      # stop() вызывается несколько раз подряд: старые таймеры не должны выгрузить модели посреди нового перевода
+            try: self.root.after_cancel(self.release_job)
+            except Exception: pass
+        self.release_job = self.root.after(180000, self.release_models_idle)    # освободить память через 3 минуты простоя
+
+    def release_models_idle(self):
+        """Выгрузка моделей из памяти — только если перевод сейчас не идёт (иначе распознавание зависает на перезагрузке)."""
+        self.release_job = None
+        if self.engine is not None or self.filesess is not None or self.starting:
+            return
+        HUB.release()
 
     def fail(self, where, exc):
         log("ОШИБКА (%s): %s" % (where, exc))
