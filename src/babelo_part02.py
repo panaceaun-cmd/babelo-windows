@@ -1297,32 +1297,41 @@ class Banner:
             nx = min(max(0, drag["wx"] + dx), max(0, sw - c.winfo_width()))
             ny = min(max(0, drag["wy"] + dy), max(0, sh - c.winfo_height()))
             c.geometry("+%d+%d" % (nx, ny))
+            self.ctl_moved()
 
-        def release(e, fn):
+        def release(e):
             if drag["moved"]:
                 try:
                     CFG["ctl_pos"] = [c.winfo_x(), c.winfo_y()]            # запоминаем место для следующего раза
                     save_settings()
                 except Exception:
                     pass
-            elif fn:
-                fn()
-            drag["moved"] = False
 
-        def mk(parent, txt, bg, fn, padx=14):
-            b = tk.Label(parent, text=txt, fg="white", bg=bg, font=f, padx=padx, pady=5, cursor="hand2", bd=2, relief="raised")
-            b.bind("<ButtonPress-1>", press)
-            b.bind("<B1-Motion>", motion)
-            b.bind("<ButtonRelease-1>", lambda e: release(e, fn))
+        def mk(parent, text, kind, fn, minw=60):
+            """Закруглённая глянцевая кнопка — как в меню Video Translation. Клик — действие, движение мышью — перенос окна."""
+            def act():
+                if not drag["moved"] and fn:
+                    fn()
+            try:
+                from sv.launcher import PillBtn
+                b = PillBtn(parent, text, act, kind, bg="black", h=38, minw=minw)
+            except Exception:
+                colors = {"green": "#1f6b3a", "red": "#a32020", "blue": "#34495e", "navy": "#555555", "gold": "#8a6d00"}
+                b = tk.Label(parent, text=text, fg="white", bg=colors.get(kind, "#555555"), font=("Segoe UI", 11, "bold"), padx=12, pady=5, bd=2, relief="raised")
+                b.bind("<ButtonRelease-1>", lambda e: act(), add="+")
+                b.set_text = lambda t, _b=b: _b.config(text=t)
+            b.bind("<ButtonPress-1>", press, add="+")
+            b.bind("<B1-Motion>", motion, add="+")
+            b.bind("<ButtonRelease-1>", release, add="+")
             return b
 
-        grip = mk(row1, "⠿", "#333333", None, padx=8)                  # ручка: за неё и за любую кнопку (с движением) окно переносится
+        grip = mk(row1, "⠿", "gold", None, minw=40)                      # ручка: за неё и за любую кнопку (с движением) окно переносится
         grip.config(cursor="fleur")
         grip.pack(side="left", padx=2, pady=2)
-        mk(row1, "▶ Начать перевод", "#1f6b3a", lambda: self.on_start and self.on_start()).pack(side="left", padx=2, pady=2)
-        mk(row1, "■ Стоп", "#a32020", lambda: self.on_stop and self.on_stop()).pack(side="left", padx=2, pady=2)
-        mk(row1, "✕", "#555555", self.dismiss_ctl, padx=10).pack(side="left", padx=2, pady=2)
-        self.mbtn = mk(row2, "", "#34495e", lambda: self.on_mode() if self.on_mode else None)
+        mk(row1, "▶ Начать перевод", "green", lambda: self.on_start and self.on_start(), minw=170).pack(side="left", padx=2, pady=2)
+        mk(row1, "■ Стоп", "red", lambda: self.on_stop and self.on_stop(), minw=90).pack(side="left", padx=2, pady=2)
+        mk(row1, "✕", "navy", self.dismiss_ctl, minw=44).pack(side="left", padx=2, pady=2)
+        self.mbtn = mk(row2, "Режим перевода: Непрерывный  ⇄", "blue", lambda: self.on_mode() if self.on_mode else None, minw=200)
         self.mbtn.pack(fill="x", padx=2, pady=2)
         c.withdraw()
         c.update_idletasks()
@@ -1356,6 +1365,9 @@ class Banner:
             self.cwin.geometry("+%d+%d" % (x, y))
             self.cwin.deiconify()
             self.cwin.lift()
+            self.cwin.update_idletasks()
+            if self.active and self.win is not None:
+                self._place(ctl=False)                                        # подсказка подстраивается под панель
         except Exception:
             pass
 
@@ -1366,7 +1378,11 @@ class Banner:
     def refresh_mode(self):
         if self.mbtn is not None:
             name = {"continuous": "Непрерывный", "interrupted": "Прерывистый", "live": "Живой"}.get(CFG.get("mode"), str(CFG.get("mode")))
-            self.mbtn.config(text="Режим перевода: %s  ⇄" % name)
+            t = "Режим перевода: %s  ⇄" % name
+            try:
+                self.mbtn.set_text(t)
+            except Exception:
+                self.mbtn.config(text=t)
 
     def _ensure(self):
         if self.win is not None:
@@ -1385,14 +1401,42 @@ class Banner:
         exstyle(w, True)
         self.win = w
 
-    def _place(self):
-        self.win.update_idletasks()
-        w, h = self.win.winfo_reqwidth(), self.win.winfo_reqheight()
-        sw = self.win.winfo_screenwidth()
-        self.win.geometry("%dx%d+%d+%d" % (w, h, max(0, (sw - w) // 2), 4))
-        self.win.deiconify()
-        self.win.lift()
-        self.show_ctl()
+    def ctl_moved(self):
+        """Панель кнопок перетащили: чёрная подсказка отодвигается/уменьшается, чтобы не прятаться под ней."""
+        if self.active and self.win is not None:
+            try:
+                self._place(ctl=False)
+            except Exception:
+                pass
+
+    def _place(self, ctl=True):
+        w0 = self.win
+        sw = w0.winfo_screenwidth()
+        # прямоугольник панели кнопок (если она сейчас на экране): подсказка не должна лежать под ней
+        pr = None
+        try:
+            if self.cwin is not None and self.cwin.winfo_viewable():
+                pr = (self.cwin.winfo_x(), self.cwin.winfo_y(), self.cwin.winfo_x() + self.cwin.winfo_width() + 8,
+                      self.cwin.winfo_y() + self.cwin.winfo_height() + 4)
+        except Exception:
+            pr = None
+        x = y = 0
+        for size in (14, 13, 12, 11, 10, 9, 8):                # уменьшаем шрифт, пока подсказка не перестанет заходить под панель
+            self.hint.config(font=("Segoe UI", size, "bold"), padx=max(6, size + 2))
+            self.stat.config(font=("Segoe UI", max(8, size - 2), "bold"),
+                             wraplength=max(300, sw - 2 * ((pr[2] if pr else 0) + 8) - 40))
+            w0.update_idletasks()
+            w, h = w0.winfo_reqwidth(), w0.winfo_reqheight()
+            x, y = max(0, (sw - w) // 2), 4
+            if pr is None or x >= pr[2] or y >= pr[3] or x + w <= pr[0] or y + h <= pr[1]:
+                break
+        if pr is not None and x < pr[2] and 4 < pr[3] and x + w > pr[0] and 4 + h > pr[1]:
+            x = min(pr[2], max(0, sw - w))                      # даже мелкий шрифт не помещается по центру — сдвигаем вправо от панели
+        w0.geometry("%dx%d+%d+%d" % (w, h, x, y))
+        w0.deiconify()
+        w0.lift()
+        if ctl:
+            self.show_ctl()
 
     def on(self, text):
         """Включить подсказку: она видна, пока идёт перевод."""
