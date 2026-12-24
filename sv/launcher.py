@@ -114,9 +114,34 @@ def wide_button(card, name, w, h, hover=False):
     tx = pad + pw + 22 * S
     title, sub = name
     d = ImageDraw.Draw(bg)
-    fs = max(18, min(34, h // 4)) * S
-    d.text((tx, H // 2 - int(fs * 0.55)), title, font=_font(fs), fill=(240, 246, 255), anchor="ls")
-    d.text((tx, H // 2 + int(fs * 0.15)), sub, font=_font(max(11, fs // 2 // S) * S, False), fill=(150, 178, 232), anchor="lt")
+    avail = W - tx - pad - 70 * S                                  # место под текст: до стрелки
+    fs = max(18, min(40, h // 4)) * S
+
+    def wrap(txt, font):
+        out, cur = [], ""
+        for wd in txt.split():
+            t = (cur + " " + wd).strip()
+            if cur and d.textlength(t, font=font) > avail:
+                out.append(cur); cur = wd
+            else:
+                cur = t
+        out.append(cur)
+        return out
+    while True:                                                    # название целиком: в одну-две строки, шрифт уменьшается, пока всё не поместится
+        ft = _font(fs)
+        lines = wrap(title, ft)
+        if len(lines) <= 2 and max(d.textlength(x, font=ft) for x in lines) <= avail or fs <= 12 * S:
+            break
+        fs -= S
+    fsub = max(10 * S, int(fs * 0.5))
+    while d.textlength(sub, font=_font(fsub, False)) > avail and fsub > 9 * S:
+        fsub -= S
+    lh = int(fs * 1.15)
+    block = lh * len(lines) + int(fsub * 1.5)
+    y = (H - block) // 2
+    for ln in lines:
+        d.text((tx, y), ln, font=ft, fill=(240, 246, 255), anchor="lt"); y += lh
+    d.text((tx, y + int(fsub * 0.2)), sub, font=_font(fsub, False), fill=(150, 178, 232), anchor="lt")
     ax = W - pad - 34 * S                                          # стрелка справа
     ay = H // 2
     d.polygon([(ax, ay - 20 * S), (ax + 28 * S, ay), (ax, ay + 20 * S)], fill=(255, 216, 107) if card["ready"] else (120, 130, 150))
@@ -136,7 +161,8 @@ def wide_button(card, name, w, h, hover=False):
 
 _PILL = {"navy": ((70, 95, 200), (18, 32, 110), "#ffffff", (10, 20, 75)), "green": ((90, 215, 70), (25, 135, 25), "#ffffff", (15, 95, 15)),
          "red": ((255, 100, 95), (190, 20, 30), "#ffffff", (125, 10, 20)), "blue": ((70, 140, 255), (10, 70, 190), "#ffffff", (8, 45, 130)),
-         "gold": ((255, 238, 110), (245, 180, 0), "#4a2a00", (170, 110, 0))}
+         "gold": ((255, 238, 110), (245, 180, 0), "#4a2a00", (170, 110, 0)),
+         "purple": ((190, 120, 255), (95, 40, 190), "#ffffff", (65, 25, 130))}
 _PILL_CACHE = {}
 
 
@@ -161,7 +187,7 @@ except Exception:
 
 
 class PillBtn(tk.Canvas):
-    def __init__(self, parent, text, command, kind="navy", bg=BG, h=42):
+    def __init__(self, parent, text, command, kind="navy", bg=BG, h=42, minw=70):
         import tkinter.font as tkf
         f = ("Segoe UI", 11, "bold")
         try:
@@ -181,7 +207,7 @@ class PillBtn(tk.Canvas):
             tw = tkf.Font(font=f).measure(text) + iw
         except Exception:
             pass
-        w = max(70, tw + 36)
+        w = max(minw, tw + 36)
         super().__init__(parent, width=w, height=h, bg=bg, highlightthickness=0, bd=0, cursor="hand2")
         self._a = (text, command, kind, w, h, f)
         self._hover = self._press = False
@@ -283,23 +309,30 @@ class Launcher:
         actions, hotkey = self.actions, self.hotkey
         hh = int(max(70, min(150, H * 0.14)))                     # высота шапки с баннером
         mh_ = int(max(70, min(120, H * 0.10)))                    # высота картинок Онлайн/Офлайн
-        foot_h = 310 + (mh_ + 75 if "mode" in actions else 0)     # низ: режим + клавиша + три ряда кнопок — всё должно влезать
-        ch = int(max(64, min(230, (H - hh - 14 - foot_h - 4 * 10) / 4)))
+        foot_h = 54 + 50 + 66 + (mh_ + 75 if "mode" in actions else 0) + 24    # «Настройки», клавиша меню, «Обновить / Закрытие», режим
+        ch = int(max(64, min(270, (H - hh - 14 - foot_h - 4 * 10) / 4)))      # кнопки направлений — как можно крупнее
         bw = W - 40
         self.imgs = {}
         self.banner_img = None
+        head = tk.Frame(self.win, bg=BG)
+        head.pack(fill="x", padx=20, pady=(10, 4))
         try:
-            bp = _asset("banner_main.png")                         # та же шапка, что на Android: марка слева + баннер, пропорции 4,8:1
+            bp = _asset("banner_main.png")                         # та же шапка, что на Android: марка слева + баннер
             if bp:
                 bim = Image.open(bp).convert("RGB")
-                nw = min(W - 40, int(hh * 1.0 * bim.width / bim.height))
+                nw = min(W - 40 - 56, int(hh * 1.0 * bim.width / bim.height))
                 self.banner_img = ImageTk.PhotoImage(bim.resize((nw, int(nw * bim.height / bim.width)), Image.LANCZOS))
         except Exception:
             self.banner_img = None
         if self.banner_img is not None:
-            tk.Label(self.win, image=self.banner_img, bg=BG, bd=0).pack(anchor="w", padx=20, pady=(10, 4))
+            tk.Label(head, image=self.banner_img, bg=BG, bd=0).pack(side="left")
         else:
-            tk.Label(self.win, text="SUPER TRANSLATION PANACEA", bg=BG, fg=FG, font=("Segoe UI", 17, "bold")).pack(pady=(12, 4))
+            tk.Label(head, text="SUPER TRANSLATION PANACEA", bg=BG, fg=FG, font=("Segoe UI", 17, "bold")).pack(side="left")
+        x = tk.Label(head, text="✕", bg=BG, fg="#ffffff", font=("Segoe UI", 24), cursor="hand2")
+        x.pack(side="right", padx=(8, 4))
+        x.bind("<Button-1>", lambda e: self.close())
+        if "common" in actions:                                    # как на Android: большая фиолетовая кнопка «Настройки»
+            PillBtn(self.win, "⚙ Настройки", lambda: self.run_action("common"), "purple", h=46, minw=bw).pack(pady=(2, 6))
         self.btns = {}
         nm = _menu_names()
         keys = {"talk": 0, "video": 1, "subs": 2, "screen": 3}
@@ -359,23 +392,13 @@ class Launcher:
         hb.pack(side="left")
         self.note = tk.Label(foot, text="", bg=BG, fg="#ffd86b", font=("Segoe UI", 10))
         self.note.pack(side="left", padx=10)
-        nav = tk.Frame(self.win, bg=BG)
-        nav.pack(pady=(2, 6))
-        PillBtn(nav, "◀ Назад", self.back, "gold").pack(side="left", padx=8)
-        PillBtn(nav, "Закрыть (Esc)", self.close, "navy").pack(side="left", padx=8)
-        acts = tk.Frame(self.win, bg=BG)
-        acts.pack(pady=(0, 10))
-        acts2 = tk.Frame(self.win, bg=BG)
-        acts2.pack(pady=(0, 6))
-        acts3 = tk.Frame(self.win, bg=BG)
-        acts3.pack(pady=(0, 10))
-        for key, text, col, row in (("common", "⚙ Общие настройки", "#27406e", acts), ("settings", "Настройки Video Translation", "#27406e", acts2), ("update", "⟳ Обновить программу", "#1f6b3a", acts),
-                                    ("gloss", "📖 Словарь", "#27406e", acts), ("file", "📄 Перевести файл", "#1f6b3a", acts),
-                                    ("quick", "⚡ Перевод буфера", "#27406e", acts2), ("history", "🕘 Журнал", "#27406e", acts2), ("diag", "🩺 Отчёт об ошибке", "#27406e", acts2),
-                                    ("restart", "Перезапустить программу", "#7a5a12", acts3), ("quit", "Полное закрытие программы", "#7a1f1f", acts3)):
-            if key in self.actions:
-                kind = {"#27406e": "navy", "#1f6b3a": "green", "#7a1f1f": "red", "#7a5a12": "gold"}.get(col, "blue")
-                PillBtn(row, text, lambda k=key: self.run_action(k), kind).pack(side="left", padx=6)
+        bot = tk.Frame(self.win, bg=BG)                            # внизу, как на Android: «Обновить» зелёная, «Полное закрытие» красная
+        bot.pack(pady=(4, 10))
+        half = max(160, (bw - 20) // 2)
+        if "update" in actions:
+            PillBtn(bot, "⟳ Обновить программу", lambda: self.run_action("update"), "green", h=50, minw=half).pack(side="left", padx=6)
+        if "quit" in actions:
+            PillBtn(bot, "✖ Полное закрытие", lambda: self.run_action("quit"), "red", h=50, minw=half).pack(side="left", padx=6)
 
     def _on_cfg(self, e):
         if e.widget is not self.win:
