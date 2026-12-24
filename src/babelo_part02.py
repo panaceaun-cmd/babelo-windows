@@ -1271,7 +1271,7 @@ class Banner:
         self._ensure_ctl()
 
     def _ensure_ctl(self):
-        """Одно окошко кнопок сверху экрана: «Режим перевода», «Начать перевод», «Стоп» и общий крестик (мышью, без фокуса — видео не сбивается)."""
+        """Окошко кнопок: сверху «Начать перевод», «Стоп», ✕; под ними «Режим перевода». Таскается мышью, место запоминается."""
         if self.cwin is not None:
             return
         c = tk.Toplevel(self.root)
@@ -1279,15 +1279,51 @@ class Banner:
         c.attributes("-topmost", True)
         c.configure(bg="black")
         f = ("Segoe UI", 12, "bold")
-        self.mbtn = tk.Label(c, text="", fg="white", bg="#34495e", font=f, padx=14, pady=5, cursor="hand2", bd=2, relief="raised")
-        self.mbtn.pack(side="left", padx=2, pady=2)
-        self.mbtn.bind("<Button-1>", lambda e: self.on_mode() if self.on_mode else None)
-        for txt, bg, cb in (("▶ Начать перевод", "#1f6b3a", lambda: self.on_start and self.on_start()),
-                            ("■ Стоп", "#a32020", lambda: self.on_stop and self.on_stop()),
-                            ("✕", "#555555", self.dismiss_ctl)):
-            b = tk.Label(c, text=txt, fg="white", bg=bg, font=f, padx=(14 if txt != "✕" else 10), pady=5, cursor="hand2", bd=2, relief="raised")
-            b.pack(side="left", padx=2, pady=2)
-            b.bind("<Button-1>", lambda e, fn=cb: fn())
+        row1 = tk.Frame(c, bg="black")
+        row1.pack(fill="x")
+        row2 = tk.Frame(c, bg="black")
+        row2.pack(fill="x")
+        drag = {"x": 0, "y": 0, "wx": 0, "wy": 0, "moved": False}
+
+        def press(e):
+            drag.update(x=e.x_root, y=e.y_root, wx=c.winfo_x(), wy=c.winfo_y(), moved=False)
+
+        def motion(e):
+            dx, dy = e.x_root - drag["x"], e.y_root - drag["y"]
+            if not drag["moved"] and abs(dx) + abs(dy) < 5:
+                return
+            drag["moved"] = True
+            sw, sh = c.winfo_screenwidth(), c.winfo_screenheight()
+            nx = min(max(0, drag["wx"] + dx), max(0, sw - c.winfo_width()))
+            ny = min(max(0, drag["wy"] + dy), max(0, sh - c.winfo_height()))
+            c.geometry("+%d+%d" % (nx, ny))
+
+        def release(e, fn):
+            if drag["moved"]:
+                try:
+                    CFG["ctl_pos"] = [c.winfo_x(), c.winfo_y()]            # запоминаем место для следующего раза
+                    save_settings()
+                except Exception:
+                    pass
+            elif fn:
+                fn()
+            drag["moved"] = False
+
+        def mk(parent, txt, bg, fn, padx=14):
+            b = tk.Label(parent, text=txt, fg="white", bg=bg, font=f, padx=padx, pady=5, cursor="hand2", bd=2, relief="raised")
+            b.bind("<ButtonPress-1>", press)
+            b.bind("<B1-Motion>", motion)
+            b.bind("<ButtonRelease-1>", lambda e: release(e, fn))
+            return b
+
+        grip = mk(row1, "⠿", "#333333", None, padx=8)                  # ручка: за неё и за любую кнопку (с движением) окно переносится
+        grip.config(cursor="fleur")
+        grip.pack(side="left", padx=2, pady=2)
+        mk(row1, "▶ Начать перевод", "#1f6b3a", lambda: self.on_start and self.on_start()).pack(side="left", padx=2, pady=2)
+        mk(row1, "■ Стоп", "#a32020", lambda: self.on_stop and self.on_stop()).pack(side="left", padx=2, pady=2)
+        mk(row1, "✕", "#555555", self.dismiss_ctl, padx=10).pack(side="left", padx=2, pady=2)
+        self.mbtn = mk(row2, "", "#34495e", lambda: self.on_mode() if self.on_mode else None)
+        self.mbtn.pack(fill="x", padx=2, pady=2)
         c.withdraw()
         c.update_idletasks()
         exstyle(c, False)
@@ -1307,18 +1343,17 @@ class Banner:
             self.refresh_mode()
             self.cwin.update_idletasks()
             cw, ch = self.cwin.winfo_reqwidth(), self.cwin.winfo_reqheight()
-            sw = self.cwin.winfo_screenwidth()
-            x, y = max(0, (sw - cw) // 2), 4
-            if self.win is not None and self.active:                          # справа от подсказки; не помещается — слева; иначе под ней
-                hw, hh = self.win.winfo_reqwidth(), self.win.winfo_reqheight()
-                hx = (sw - hw) // 2
-                if hx + hw + 8 + cw <= sw:
-                    x, y = hx + hw + 8, 4
-                elif hx - 8 - cw >= 0:
-                    x, y = hx - 8 - cw, 4
-                else:
-                    x, y = max(0, (sw - cw) // 2), hh + 6
-            self.cwin.geometry("%dx%d+%d+%d" % (cw, ch, x, y))
+            if self.cwin.winfo_viewable():                                    # уже на экране: не двигаем (пользователь мог перетащить)
+                self.cwin.lift()
+                return
+            sw, sh = self.cwin.winfo_screenwidth(), self.cwin.winfo_screenheight()
+            pos = CFG.get("ctl_pos")
+            if isinstance(pos, (list, tuple)) and len(pos) == 2:
+                x = min(max(0, int(pos[0])), max(0, sw - cw))
+                y = min(max(0, int(pos[1])), max(0, sh - ch))
+            else:
+                x, y = 8, 4                                                   # левый верхний угол, где кнопки и были
+            self.cwin.geometry("+%d+%d" % (x, y))
             self.cwin.deiconify()
             self.cwin.lift()
         except Exception:
