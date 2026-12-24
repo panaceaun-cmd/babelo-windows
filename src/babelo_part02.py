@@ -879,6 +879,7 @@ class Engine:
         self.gate = False
         self.silent_prep = not first
         self.phase = 1
+        t_cycle0 = time.time()                                     # с этого момента идёт распознавание отрезка: по нему считается его скорость
         muted = False if first else app.master.set(True)
         if first and self.autoplay:
             self.autoplay = False
@@ -955,6 +956,12 @@ class Engine:
             sep_busy = bool(sep_res) and not sep_res["done"]
             if left <= 0 and not sep_busy:
                 break
+            if CFG.get("early_start", True) and not sep_busy:      # распознавание медленнее речи: начинаем озвучку, не дожидаясь конца отрезка
+                f_s = max(0.0, max([it.end for it in list(self.items)] + [p0]) - p0) / 1000.0        # сколько секунд отрезка уже готово
+                r_ = min(1.0, f_s / max(1.0, time.time() - t_cycle0))                              # скорость распознавания (секунд речи за секунду)
+                if r_ >= 0.25 and f_s >= 6.0 and f_s >= (block / 1000.0) * (1.0 - r_) + 3.0:
+                    log("озвучка начинается раньше: готово %.0f из %.0f с отрезка, распознавание идёт со скоростью ×%.2f — остальное доделывается по ходу" % (f_s, block / 1000.0, r_))
+                    break
             if not held_wait:
                 held_wait = True
                 self.guard(3.0)
@@ -1004,6 +1011,7 @@ class Engine:
                 bgp = None
         t_play, last, shown = 0.0, time.time(), None
         line, held, held_t = SpeechLine(app, tts), False, 0.0
+        whold = False                                              # видео стоит, потому что следующие фразы ещё распознаются
         app.ui(app.banner.status, "▶ Идёт перевод (голос и субтитры)")
         atmo = bool(CFG.get("atmosphere", True)) and bgp is None   # звуки видео (музыка, шум) звучат, пока никто не говорит
         orig_off, toggled = True, 0.0                              # оригинал сейчас выключен (muter.mute() выше)
@@ -1043,6 +1051,24 @@ class Engine:
                 else:
                     log("озвучка: фраза опоздала на %d с и пропущена (перевод готовился слишком долго)" % ((pos - it.end) // 1000))
             line.pump(pos)
+            if CFG.get("early_start", True):                       # дошли до места, которое ещё не распознано: видео ждёт, ничего не пропускается
+                with self.plock:
+                    pend = self.pending
+                fr_ = max([it.end for it in list(self.items)] + [p0])
+                wait_ = pend > 0 and pos >= fr_ - 500 and pos < p0 + block - 500
+                if wait_ and not whold:
+                    whold = True
+                    self.guard(2.0)
+                    self.own_pause = True
+                    media.pause()
+                    app.ui(app.banner.status, "⏸ Видео ждёт распознавания следующих фраз — так ничего не пропустится")
+                elif whold and not wait_:
+                    whold = False
+                    if not held:
+                        self.guard(3.0)
+                        self.own_pause = False
+                        media.play()
+                    app.ui(app.banner.status, "▶ Идёт перевод (голос и субтитры)")
             over = line.busy() and (bool(line.q) or (line.current is not None and pos > line.current.end + 200))
             if over and CFG.get("pause_speech"):                   # приостанавливаем видео, пока фраза не договорит
                 if not held:
@@ -1056,16 +1082,17 @@ class Engine:
                     line.q.clear()
             elif held and not over:
                 held = False
-                self.guard(3.0)
-                self.own_pause = False
-                media.play()
+                if not whold:
+                    self.guard(3.0)
+                    self.own_pause = False
+                    media.play()
                 app.ui(app.banner.status, "▶ Идёт перевод (голос и субтитры)")
             if line.current is not None and not tts.busy() and not line.q and pos > line.current.end + 300:
                 app.ui(app.subs.hide)
                 line.current = None
             time.sleep(0.03)
         self.stats["spoken"] += len(self.spoken)
-        if held:
+        if held or whold:
             self.guard(3.0)
             self.own_pause = False
             media.play()
