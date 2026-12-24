@@ -492,6 +492,23 @@ class Launcher:
             from tkinter import messagebox
             messagebox.showerror("Super Translation", str(e))
 
+    def is_front(self):
+        """Меню сейчас поверх всех окон и в фокусе (иначе F10 должно его показать, а не спрятать)."""
+        try:
+            import ctypes
+            u = ctypes.windll.user32
+            root = u.GetAncestor(self.win.winfo_id(), 2)
+            return self.win.state() == "normal" and u.GetForegroundWindow() == root
+        except Exception:
+            return True
+
+    def bring_front(self):
+        try:
+            self.win.deiconify(); self.win.attributes("-topmost", True); self.win.lift(); self.win.focus_force()
+            self.win.after(300, lambda: self.win.attributes("-topmost", False))
+        except Exception:
+            pass
+
     def close(self):
         self._save_geom()
         try:
@@ -514,7 +531,7 @@ def show(root, actions, hotkey, on_hotkey):
     cur = Launcher.current
     if cur is not None and cur.alive():
         try:
-            cur.win.deiconify(); cur.win.lift(); cur.win.focus_force()
+            cur.bring_front()
             return cur
         except Exception:
             pass

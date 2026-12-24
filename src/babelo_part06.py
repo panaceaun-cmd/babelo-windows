@@ -1460,13 +1460,16 @@ class App:
         self.last_f10 = now
         if quick:                                                 # двойное F10: полный перезапуск программы
             self.restart_program()
-        elif foreground_external_browser(self.browser.profile, self.browser.proc.pid if self.browser.proc else None):
-            threading.Thread(target=self.external_flow, daemon=True).start()          # F10 в обычном браузере: перевести это видео
+        elif self.cur_dir == "video" and foreground_external_browser(self.browser.profile, self.browser.proc.pid if self.browser.proc else None):
+            threading.Thread(target=self.external_flow, daemon=True).start()          # Video Translation выбрана, F10 в обычном браузере: перевести это видео
         else:
             from sv import launcher
             cur = launcher.Launcher.current
             if cur is not None and cur.alive():
-                cur.close()                                       # меню 4 программ открыто, программа не выбрана: F10 прячет его
+                if cur.is_front():
+                    cur.close()                                   # меню 4 программ перед глазами: F10 прячет его
+                else:
+                    cur.bring_front()                             # меню закрыто другим окном: F10 выводит его на передний план
             elif self.cur_dir and self.dir_alive(self.cur_dir):
                 self.dir_toggle(self.cur_dir)                     # 2-е F10: выбранная программа, 3-е F10: спрятать, 4-е: снова показать
             else:
@@ -1897,7 +1900,10 @@ class App:
         from sv import launcher
         cur = launcher.Launcher.current
         if cur is not None and cur.alive():
-            cur.close()                                           # повторное нажатие клавиши закрывает меню
+            if cur.is_front():
+                cur.close()                                       # повторное нажатие клавиши закрывает меню
+            else:
+                cur.bring_front()
             return
         self.cur_dir = None
         launcher.show(self.root, {"video": lambda: self.pick_dir("video", self.launcher_video),
