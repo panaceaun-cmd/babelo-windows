@@ -191,12 +191,12 @@ class App(ExtrasMixin, AreasMixin, ProfilesMixin):
         tk.Label(info, textvariable=self.hint_var, bg=YEL, fg=Pl["head_hint"], wraplength=700, justify="left").pack(anchor="w")
         row = ttk.Frame(top)
         row.pack(fill="x")
-        ttk.Button(row, text="◀ Назад", command=self.back_to_menu, style="Navy.TButton").pack(side="left", padx=(0, 6))
+        ttk.Button(row, text="◀ Назад", command=self.back_to_menu, style="Navy.TButton").pack(side="left", padx=(0, 6), fill="x", expand=True)
         self.start_btn = ttk.Button(row, command=self.toggle, style="Green.TButton")
-        self.start_btn.pack(side="left")
-        ttk.Button(row, text="🎯 Выбрать область субтитров", command=self.pick_region, style="Orange.TButton").pack(side="left", padx=8)
-        ttk.Button(row, text="📄 Читать документ…", command=self.open_doc_reader, style="Purple.TButton").pack(side="left")
-        ttk.Button(row, text="✖ Закрыть программу полностью", command=self.close_all, style="Red.TButton").pack(side="right")
+        self.start_btn.pack(side="left", fill="x", expand=True)
+        ttk.Button(row, text="🎯 Выбрать область субтитров", command=self.pick_region, style="Orange.TButton").pack(side="left", padx=8, fill="x", expand=True)
+        ttk.Button(row, text="📄 Читать документ…", command=self.open_doc_reader, style="Purple.TButton").pack(side="left", fill="x", expand=True)
+        ttk.Button(row, text="✖ Закрыть программу полностью", command=self.close_all, style="Red.TButton").pack(side="left", padx=(8, 0), fill="x", expand=True)
         self.region_var = tk.StringVar()
         ttk.Label(top, textvariable=self.region_var).pack(anchor="w", pady=(6, 0))
 
@@ -210,7 +210,8 @@ class App(ExtrasMixin, AreasMixin, ProfilesMixin):
         self.log_text.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
 
-        nb = ttk.Notebook(body)
+        from sv.pilltabs import PillTabs
+        nb = PillTabs(body, cols=3)                               # закладки-таблетки с картинками на всю ширину, как в Planner и на Android
         nb.pack(fill="both", expand=True, padx=12, pady=(4, 10))
         self.build_voice_tab(nb)
         self.build_areas_tab(nb)

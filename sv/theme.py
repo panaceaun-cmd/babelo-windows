@@ -21,6 +21,9 @@ COLORS = {
     "Red": ("#d62839", "#f0505d", "#9c1220"),
     "Navy": ("#14288c", "#2f4cc4", "#0b1858"),
     "Blue": ("#2b6cff", "#5a90ff", "#1a47b3"),
+    "Soft": ("#cfe3f7", "#ffffff", "#7fa9d6"),          # светлые скруглённые кнопки, как «Прогноз погоды» в Super Planner Calendar
+    "TabOn": ("#ffd21f", "#ffee7a", "#c79a00"),         # выбранная закладка
+    "TabOff": ("#cfe3f7", "#f4f9ff", "#7fa9d6"),        # остальные закладки
 }
 
 
@@ -158,7 +161,7 @@ def _round_widgets(root, st, dark):
     _GEN[0] += 1                                          # новое имя элемента при каждой смене стиля (ttk не даёт пересоздать)
     g = _GEN[0]
     keep = []
-    names = {"TButton": COLORS["Blue"]}
+    names = {"TButton": COLORS["Soft"]}
     for n, v in COLORS.items():
         names[n + ".TButton"] = v
     for name, (b, l, d) in names.items():
@@ -173,6 +176,10 @@ def _round_widgets(root, st, dark):
         st.layout(name, [(el, {"sticky": "nswe", "children": [("Button.padding", {"sticky": "nswe", "children": [
             ("Button.label", {"sticky": "nswe"})]})]})])
         st.configure(name, padding=(20, 11), anchor="center", foreground="white", font=("Segoe UI", 11, "bold"))
+    for nm_ in ("TButton", "Soft.TButton", "TabOn.TButton", "TabOff.TButton"):       # светлые кнопки и закладки — тёмный текст
+        st.configure(nm_, foreground="#14213d")
+    st.configure("TabOn.TButton", padding=(10, 14), font=("Segoe UI", 12, "bold"))
+    st.configure("TabOff.TButton", padding=(10, 14), font=("Segoe UI", 12, "bold"))
     sel_top, sel_bot = ("#ffe45c", "#ffc800") if not dark else (P["sel"], P["sel"])
     if not dark:
         sel_top, sel_bot = _mix(_hex(P["head"]), (255, 255, 255), 0.35), P["head"]

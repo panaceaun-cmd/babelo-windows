@@ -106,7 +106,7 @@ def install():
         def conf(self, cnf=None, **kw):
             try:
                 if "text" in kw:
-                    kw = _apply(self, kw)
+                    kw = _apply(self, kw, 32 if isinstance(self, ttk.Button) else 26)
             except Exception:
                 pass
             return oc(self, cnf, **kw)
@@ -116,7 +116,7 @@ def install():
 
     def init_t(self, master=None, **kw):                  # ttk.Button(master, **kw)
         try:
-            kw = _apply(self, kw)
+            kw = _apply(self, kw, 32)
         except Exception:
             pass
         oi_t(self, master, **kw)
