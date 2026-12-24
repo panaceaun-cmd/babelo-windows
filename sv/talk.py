@@ -151,9 +151,9 @@ class TalkWindow:
         _n, main, light, deep = self.style
         if self.dark:
             return dict(bg=_mix("#050a07", deep, 0.14), card=_mix("#0b140f", main, 0.12), text="#f1f7f3", sub="#9fb0a6",
-                        main=main, light=light, deep=deep, panel=_mix(deep, "#000000", 0.35), neutral="#27342d")
+                        main=main, light=light, deep=deep, panel=_mix(deep, "#000000", 0.35), neutral="#27342d", ink=light)
         return dict(bg="#ffffff", card=_mix("#ffffff", main, 0.08), text="#101614", sub="#5a6761",
-                    main=main, light=light, deep=deep, panel=deep, neutral="#455a64")
+                    main=main, light=light, deep=deep, panel=deep, neutral="#455a64", ink=_mix(deep, "#000000", 0.25))
 
     def keep(self, im):
         ph = ImageTk.PhotoImage(im, master=self.win)
@@ -285,10 +285,9 @@ class TalkWindow:
         # верхняя полоса: общие кнопки (значки из набора пользователя)
         tools = tk.Frame(self.win, bg=P["bg"]); tools.pack(fill="x", padx=8, pady=(6, 0))
         self.icon_btn(tools, "back", self.back, 40, lambda: self.btn(tools, "◀ Назад", "neutral", self.back, pady=3)).pack(side="left", padx=4)
-        for name, cmd in (("star", self.fav), ("doc", self.copy_last), ("history", self.history), ("cap", self.open_lecture), ("mic", self.open_dictaphone)):
+        for name, cmd in (("history", self.history), ("cap", self.open_lecture), ("mic", self.open_dictaphone), ("broom", self.clear)):
             self.icon_btn(tools, name, cmd, 44).pack(side="left", padx=3)
         self.icon_btn(tools, "gear", self.menu, 44).pack(side="right", padx=4)
-        self.text_icon_btn(tools, "Очистить", "broom", "neutral", self.clear).pack(side="right", padx=4)
 
         # две половины экрана: слева и справа — собеседники сидят за одним экраном
         body = tk.Frame(self.win, bg=P["bg"]); body.pack(fill="both", expand=True, padx=8, pady=8)
@@ -310,13 +309,13 @@ class TalkWindow:
             self.big[side] = CText(c, c.create_text(0, 0, text="", anchor="center", justify="center", font=("Segoe UI", 18, "bold"),
                                                     fill="#ffffff" if side == 0 else P["text"], tags="big"))
             c.create_text(0, 0, text="нажмите микрофон и говорите", anchor="s", font=("Segoe UI", 8), fill=P["sub"] if side else _mix(P["panel"], "#ffffff", 0.6), tags="cap")
-            eph = self.iph("pencil", 40)
-            if eph is not None:
-                c.create_image(0, 0, image=eph, tags="edit")
+            cph = self.iph("doc", 56)                                # копировать текст этой половины - справа от микрофона
+            if cph is not None:
+                c.create_image(0, 0, image=cph, tags="cpy")
             elif gfx is not None:
-                c.create_image(0, 0, image=self.keep(gfx.circle(40, P["deep"], "✏️", ring=P["light"])), tags="edit")
+                c.create_image(0, 0, image=self.keep(gfx.circle(64, P["deep"], "⧉", ring=P["light"])), tags="cpy")
             else:
-                c.create_text(0, 0, text="✎", font=("Segoe UI", 18), fill=P["light"], tags="edit")
+                c.create_text(0, 0, text="⧉", font=("Segoe UI", 26), fill=P["light"], tags="cpy")
             sph = self.iph("volume", 56)
             if sph is not None:                                       # динамик слева от микрофона: озвучить фразу этой половины
                 c.create_image(0, 0, image=sph, tags="spk")
@@ -327,11 +326,13 @@ class TalkWindow:
             c.tag_bind("spk", "<Button-1>", lambda e, s=side: self.say_side(s))
             c.tag_bind("spk", "<Enter>", lambda e, c=c: c.config(cursor="hand2"))
             c.tag_bind("spk", "<Leave>", lambda e, c=c: c.config(cursor=""))
-            c.tag_bind("edit", "<Button-1>", lambda e: self.edit_dialog())
-            c.tag_bind("edit", "<Enter>", lambda e, c=c: c.config(cursor="hand2"))
-            c.tag_bind("edit", "<Leave>", lambda e, c=c: c.config(cursor=""))
-            for tg in ("big", "small"):
-                c.tag_bind(tg, "<Button-1>", lambda e: self.edit_dialog())
+            c.tag_bind("cpy", "<Button-1>", lambda e, s=side: self.copy_side(s))
+            c.tag_bind("cpy", "<Enter>", lambda e, c=c: c.config(cursor="hand2"))
+            c.tag_bind("cpy", "<Leave>", lambda e, c=c: c.config(cursor=""))
+            for tg in ("big", "small"):                               # нажатие на текст - правка прямо на месте
+                c.tag_bind(tg, "<Button-1>", lambda e, s=side, t=tg: self.inline_edit(s, t))
+                c.tag_bind(tg, "<Enter>", lambda e, c=c: c.config(cursor="xterm"))
+                c.tag_bind(tg, "<Leave>", lambda e, c=c: c.config(cursor=""))
             c.tag_bind("micimg", "<Button-1>", lambda e, s=side: self.listen(s))
             c.tag_bind("micimg", "<Enter>", lambda e, c=c: c.config(cursor="hand2"))
             c.tag_bind("micimg", "<Leave>", lambda e, c=c: c.config(cursor=""))
@@ -362,7 +363,7 @@ class TalkWindow:
         mic_cy = h - 92
         c.coords("big", w / 2, (96 + mic_cy - 62) / 2 + 10); c.itemconfigure("big", width=wl)
         c.coords("cap", w / 2, h - 8)
-        c.coords("edit", w - 32, h - 34)
+        c.coords("cpy", w / 2 + 112, mic_cy)
         c.coords("spk", w / 2 - 112, mic_cy)
         self.mic_c = (w / 2, mic_cy)
         self.draw_mic()
@@ -371,6 +372,7 @@ class TalkWindow:
         if not getattr(self, "big", None) or not self.big[0] or not self.big[0].winfo_exists():
             return
         sp, ls = self.last["side"], 1 - self.last["side"]
+        self.close_inline()
         for s in (0, 1):
             self.big[s].config(text=""); self.small[s].config(text="")
         if self.last["tr"]:
@@ -548,6 +550,102 @@ class TalkWindow:
         if text:
             threading.Thread(target=lambda: (self.api.com_init(), self.speak(text, lang)), daemon=True).start()
 
+    def side_text(self, side):
+        """Текст, который показан на этой половине: свой оригинал (если говорил этот собеседник) или перевод."""
+        if not self.last["tr"] and not self.last["orig"]:
+            return ""
+        return self.last["orig"] if self.last["side"] == side else self.last["tr"]
+
+    def copy_side(self, side):
+        t = self.side_text(side)
+        if t:
+            self.root.clipboard_clear(); self.root.clipboard_append(t)
+            self.status.config(text="Скопировано.")
+
+    def close_inline(self, commit=False):
+        ed = getattr(self, "_ied", None)
+        if not ed:
+            return
+        self._ied = None
+        try:
+            text = ed["w"].get("1.0", "end").strip() if commit else None
+            ed["c"].delete(ed["win"])
+            ed["w"].destroy()
+        except Exception:
+            text = None
+        if commit and text is not None and text != ed["old"]:
+            self.apply_inline(ed["which"], text, ed["old"])
+
+    def inline_edit(self, side, tg):
+        """Нажатие на текст: он становится редактируемым на том же месте. Enter - готово, Esc - отмена, Shift+Enter - новая строка."""
+        if not self.last["tr"]:
+            return
+        self.close_inline(True)
+        sp = self.last["side"]
+        which = "orig" if (tg == "small" or side == sp) else "tr"
+        old = self.last[which]
+        c = self.half[side]
+        item = (self.small if tg == "small" else self.big)[side].item
+        bb = c.bbox(item)
+        if not bb:
+            return
+        cw = max(40, c.winfo_width())
+        w_ = min(cw - 24, max(bb[2] - bb[0] + 60, 300))
+        h_ = max(bb[3] - bb[1] + 36, 84)
+        font = c.itemcget(item, "font")
+        fg = c.itemcget(item, "fill")
+        t = tk.Text(c, wrap="word", font=font, bg=self.P["card"], fg=self.P["text"], insertbackground=self.P["text"], relief="flat",
+                    highlightthickness=3, highlightbackground=self.P["main"], highlightcolor=self.P["light"], padx=8, pady=6, undo=True)
+        t.insert("1.0", old)
+        t.tag_configure("c", justify="center"); t.tag_add("c", "1.0", "end")
+        cx, cy = (bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2
+        win = c.create_window(cx, cy, window=t, width=w_, height=h_, tags="ied")
+        self._ied = {"w": t, "c": c, "win": win, "which": which, "old": old}
+        t.focus_set(); t.mark_set("insert", "end")
+        t.bind("<Return>", lambda e: (self.close_inline(True), "break")[1])
+        t.bind("<Escape>", lambda e: (self.close_inline(False), "break")[1])
+        t.bind("<FocusOut>", lambda e: self.root.after(120, lambda: self.close_inline(True)))
+        self.status.config(text="Правьте текст на месте. Enter — готово, Esc — отмена.")
+
+    def apply_inline(self, which, text, old):
+        """Сохраняет исправление; исправленный оригинал переводится заново и подставляется в перевод."""
+        self.last[which] = text
+        h = self.hist()
+        if h:
+            h[0]["o" if which == "orig" else "r"] = text
+        self.api.save()
+        self.show_last()
+        if which != "orig" or not text:
+            self.status.config(text="Исправлено.")
+            return
+        sp = self.last["side"]
+        f, to = (self.src, self.dst) if sp == 0 else (self.dst, self.src)
+        self.status.config(text="Перевожу исправленный текст…")
+
+        def work():
+            try:
+                res = self.api.translate(text, f, to)
+            except Exception as e:
+                res, err = None, str(e)
+            else:
+                err = ""
+
+            def done():
+                if res is None:
+                    self.status.config(text="Не получилось перевести: %s" % err)
+                    return
+                if self.last["orig"] != text:
+                    return
+                self.last["tr"] = res
+                hh = self.hist()
+                if hh:
+                    hh[0]["r"] = res
+                self.api.save()
+                self.show_last()
+                self.status.config(text="Исправлено и переведено заново.")
+            self.api.ui(done)
+        threading.Thread(target=work, daemon=True).start()
+
     def copy_last(self):
         t = self.last["tr"]
         if t:
@@ -566,7 +664,7 @@ class TalkWindow:
         w.geometry("640x470+%d+%d" % (max(0, self.win.winfo_rootx() + 150), max(0, self.win.winfo_rooty() + 60)))
 
         def field(title, text, h):
-            tk.Label(w, text=title, bg=P["bg"], fg=P["light"], font=("Segoe UI", 10, "bold"), anchor="w").pack(fill="x", padx=16, pady=(12, 2))
+            tk.Label(w, text=title, bg=P["bg"], fg=P["ink"], font=("Segoe UI", 10, "bold"), anchor="w").pack(fill="x", padx=16, pady=(12, 2))
             x = tk.Text(w, height=h, wrap="word", font=("Segoe UI", 13), bg=P["card"], fg=P["text"], insertbackground=P["text"],
                         relief="flat", highlightthickness=2, highlightbackground=P["deep"], highlightcolor=P["main"], padx=8, pady=6, undo=True)
             x.pack(fill="both", expand=True, padx=16)
@@ -696,7 +794,7 @@ class TalkWindow:
         self.btn(w, "Открыть выбранное", "main", pick).pack(pady=(0, 8))
 
     # ------------------------------------------------------------ меню ⋮
-    COLS = ["#1fa463", "#2b6cff", "#f07814", "#7a4fe0", "#14288c"]
+    COLS = ["#00b24a", "#1a73ff", "#ff7a00", "#8e3dff", "#e91e63", "#00a3cc"]
 
     def pill_window(self, title, entries, width=0):
         """Меню из крупных объёмных кнопок — в стиле меню Video Translation; окно подгоняется под самый длинный текст."""
@@ -704,7 +802,7 @@ class TalkWindow:
         w = tk.Toplevel(self.win); w.title(title); w.configure(bg=P["bg"]); w.transient(self.win)
         f = tkfont.Font(family="Segoe UI", size=12, weight="bold")
         bw = max([f.measure(e[0]) for e in entries] + [f.measure(title)]) + 90
-        tk.Label(w, text=title, bg=P["bg"], fg=P["light"], font=("Segoe UI", 14, "bold")).pack(pady=(14, 6))
+        tk.Label(w, text=title, bg=P["deep"], fg="#ffffff", font=("Segoe UI", 15, "bold"), padx=16, pady=10).pack(fill="x", pady=(0, 8))
         for i, (label, cmd, color) in enumerate(entries):
             col = color or self.COLS[i % len(self.COLS)]
             b = self.btn(w, label, col, (lambda c=cmd: (w.destroy(), c())), font=("Segoe UI", 12, "bold"), pady=9, minw=bw)
@@ -716,14 +814,13 @@ class TalkWindow:
 
     def menu(self):
         self.pill_window("⚙ Настройки Talking Translator", [
-            ("◀ Назад в меню 4 программ", self.back, "#14288c"),
+            ("◀ Назад в меню 4 программ", self.back, "#0d2fd6"),
             ("🎓 Непрерывный перевод (лекция)", self.open_lecture, None),
             ("🎙 Диктофон (речь → текст)", self.open_dictaphone, None),
-            ("★ Избранное", lambda: self.history(True), None),
-            ("🕘 История", self.history, None),
+                        ("🕘 История", self.history, None),
             ("🎨 Оформление (стиль, тёмный режим)", self.appearance, None),
             ("🔧 Модели, голос, онлайн/офлайн (общие настройки)", self.api.show_main, None),
-            ("♻ Сбросить настройки по умолчанию", self.reset_all, "#d62839")])
+            ("♻ Сбросить настройки по умолчанию", self.reset_all, "#e5002b")])
 
     def appearance(self):
         P = self.P
@@ -798,17 +895,17 @@ class Lecture:
         self.phones = tk.BooleanVar(value=True)
         tk.Checkbutton(self.win, text="Наушники (микрофон не глушить во время озвучки)", variable=self.phones, bg=P["bg"], fg=P["text"],
                        selectcolor=P["card"], activebackground=P["bg"], activeforeground=P["text"]).pack(anchor="w", padx=10)
-        self.state = tk.Label(self.win, text="Остановлено", bg=P["bg"], fg=P["light"], font=("Segoe UI", 11, "bold"))
+        self.state = tk.Label(self.win, text="Остановлено", bg=P["bg"], fg=P["ink"], font=("Segoe UI", 11, "bold"))
         self.state.pack(anchor="w", padx=10, pady=(6, 0))
         self.online = tk.BooleanVar(value=bool(tw.cfg.get("dict", {}).get("online", True)))
         tk.Checkbutton(self.win, text="Исправлять ошибки и знаки препинания (онлайн)", variable=self.online, bg=P["bg"], fg=P["text"],
                        selectcolor=P["card"], activebackground=P["bg"], activeforeground=P["text"]).pack(anchor="w", padx=10)
         kw = dict(bg=P["card"], fg=P["text"], insertbackground=P["text"], wrap="word", bd=0, padx=8, pady=6, undo=True,
                   highlightthickness=2, highlightbackground=P["deep"], highlightcolor=P["main"])
-        tk.Label(self.win, text="Текст лекции (можно править)", bg=P["bg"], fg=P["light"], anchor="w").pack(fill="x", padx=10)
+        tk.Label(self.win, text="Текст лекции (можно править)", bg=P["bg"], fg=P["ink"], font=("Segoe UI", 10, "bold"), anchor="w").pack(fill="x", padx=10)
         self.out = tk.Text(self.win, font=("Segoe UI", 12), height=9, **kw)
         self.out.pack(fill="both", expand=True, padx=10, pady=(2, 4))
-        tk.Label(self.win, text="Перевод", bg=P["bg"], fg=P["light"], anchor="w").pack(fill="x", padx=10)
+        tk.Label(self.win, text="Перевод", bg=P["bg"], fg=P["ink"], font=("Segoe UI", 10, "bold"), anchor="w").pack(fill="x", padx=10)
         self.out_tr = tk.Text(self.win, font=("Segoe UI", 12, "bold"), height=6, **kw)
         self.out_tr.pack(fill="both", expand=True, padx=10, pady=(2, 6))
         bar = tk.Frame(self.win, bg=P["bg"]); bar.pack(pady=(0, 10))

@@ -796,6 +796,14 @@ def run_subtitle_module():
             r2.update()
             tw.layout(0, 500, 480); tw.layout(1, 500, 480)
             assert tw.half[0].find_withtag("micimg") and tw.half[1].find_withtag("micimg"), "микрофон не нарисован"
+            tw.set_result("привет", "hello", 0); r2.update()
+            tw.inline_edit(1, "big"); r2.update()                  # правка прямо на месте: нажатие на текст
+            assert tw._ied and tw._ied["which"] == "tr", "правка на месте не открылась"
+            tw._ied["w"].delete("1.0", "end"); tw._ied["w"].insert("1.0", "hi there")
+            tw.close_inline(True); r2.update()
+            assert tw.last["tr"] == "hi there" and tw._ied is None, "правка на месте не сохранилась"
+            tw.copy_side(1); assert r2.clipboard_get() == "hi there", "копирование половины не работает"
+            tw.set_result("привет", "hello", 0)
             tw.edit_dialog(); r2.update()
             for ch in tw.win.winfo_children():
                 if isinstance(ch, tk.Toplevel) and ch.title() == "Исправить текст":
