@@ -73,6 +73,16 @@ def show_launcher():
         pass
 
 
+def update_program():
+    """Обновить Super Translation целиком (все 4 направления): проверка и установка в главной программе."""
+    try:
+        req = urllib.request.Request("http://127.0.0.1:%d/app/update" % PORT, data=b"{}",
+                                     headers={"Content-Type": "application/json"})
+        urllib.request.urlopen(req, timeout=5).read()
+    except Exception:
+        pass
+
+
 def show_main():
     """Показать главное окно Super Translation (там обновления, языки, настройки всех направлений)."""
     try:

@@ -484,10 +484,11 @@ class ExtrasMixin:
         of = ttk.LabelFrame(f, text="Обновление программы")
         of.pack(fill="x", padx=8, pady=4)
         ttk.Label(of, justify="left", wraplength=540,
-                  text="Subtitle Voice теперь часть Super Translation: программа обновляется целиком в главном окне "
-                       "(кнопка «Проверить обновления»; автообновление включено по умолчанию). Языки, модели перевода и голоса "
+                  text="Subtitle Voice теперь часть Super Translation: одно обновление ставит сразу все 4 программы "
+                       "(Talking Translator, Video Translation, Subtitle Voice, ScreenTranslator); автообновление включено по умолчанию. Языки, модели перевода и голоса "
                        "общие с Video Translation: скачали в одном месте — доступно в другом."
                   ).pack(anchor="w", padx=10, pady=(8, 4))
+        ttk.Button(of, text="⟳ Обновить все 4 программы", style="Orange.TButton", command=host.update_program).pack(anchor="w", padx=10, pady=(0, 4))
         ttk.Button(of, text="Открыть главное окно Super Translation", command=host.show_main).pack(anchor="w", padx=10, pady=(0, 8))
         self.repo_var = tk.StringVar(value=self.cfg["github_repo"])
 

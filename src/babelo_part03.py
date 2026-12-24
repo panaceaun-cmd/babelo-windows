@@ -309,6 +309,10 @@ class LocalServer:
                         if APP_REF is not None:
                             APP_REF.ui(APP_REF.show_main)
                         self._send(200, {"ok": True})
+                    elif self.path == "/app/update":                            # кнопка «Обновить» из любой программы: обновляется всё целиком
+                        if APP_REF is not None:
+                            APP_REF.ui(APP_REF.update_program)
+                        self._send(200, {"ok": True})
                     elif self.path == "/app/menu":                              # повторный запуск ярлыка: меню 4 программ
                         if APP_REF is not None:
                             APP_REF.ui(APP_REF.show_launcher_front)
