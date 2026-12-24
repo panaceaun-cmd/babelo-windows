@@ -289,6 +289,36 @@ class TalkWindow:
         for name, cmd in (("history", self.history), ("cap", self.open_lecture), ("mic", self.open_dictaphone), ("broom", self.clear)):
             self.icon_btn(tools, name, cmd, 44).pack(side="left", padx=3)
         self.icon_btn(tools, "gear", self.menu, 44).pack(side="right", padx=4)
+        # быстрая громкость озвучки: значок (нажатие — выключить/включить) и ползунок 0–100 %
+        vf = tk.Frame(tools, bg=P["bg"]); vf.pack(side="right", padx=(4, 10))
+        self.vol_var = tk.IntVar(value=int(self.api.cfg.get("volume", 100)))
+        self._vol_last = max(10, int(self.api.cfg.get("volume", 100)) or 100)
+        self.vol_lbl = tk.Label(vf, text="", bg=P["bg"], fg=P["text"], font=("Segoe UI", 10, "bold"), width=5, anchor="w")
+
+        def vol_set(v):
+            v = int(float(v))
+            self.api.cfg["volume"] = v
+            self.vol_lbl.config(text="выкл" if v == 0 else "%d%%" % v)
+            if getattr(self, "_vol_save", None):
+                try:
+                    self.win.after_cancel(self._vol_save)
+                except Exception:
+                    pass
+            self._vol_save = self.win.after(500, self.api.save)
+
+        def vol_toggle():
+            cur = int(self.vol_var.get())
+            if cur > 0:
+                self._vol_last = cur
+                self.vol_var.set(0)
+            else:
+                self.vol_var.set(self._vol_last)
+            vol_set(self.vol_var.get())
+        self.icon_btn(vf, "volume", vol_toggle, 36).pack(side="left")
+        tk.Scale(vf, from_=0, to=100, orient="horizontal", variable=self.vol_var, showvalue=0, length=170, width=16, command=vol_set,
+                 bg=P["bg"], troughcolor=P["card"], highlightthickness=0, bd=0, activebackground=P["main"], cursor="hand2").pack(side="left", padx=4)
+        self.vol_lbl.pack(side="left")
+        vol_set(self.vol_var.get())
 
         # две половины экрана: слева и справа — собеседники сидят за одним экраном
         body = tk.Frame(self.win, bg=P["bg"]); body.pack(fill="both", expand=True, padx=8, pady=8)

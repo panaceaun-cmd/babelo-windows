@@ -796,6 +796,8 @@ def run_subtitle_module():
             r2.update()
             tw.layout(0, 500, 480); tw.layout(1, 500, 480)
             assert tw.half[0].find_withtag("micimg") and tw.half[1].find_withtag("micimg"), "микрофон не нарисован"
+            tw.vol_var.set(35); tw.vol_lbl.config(text=""); tw.api.cfg["volume"] = 35; r2.update()
+            assert int(tw.api.cfg["volume"]) == 35 and hasattr(tw, "vol_lbl"), "ползунок громкости не создан"
             tw.set_result("привет", "hello", 0); r2.update()
             tw.inline_edit(1, "big"); r2.update()                  # правка прямо на месте: нажатие на текст
             assert tw._ied and tw._ied["which"] == "tr", "правка на месте не открылась"
