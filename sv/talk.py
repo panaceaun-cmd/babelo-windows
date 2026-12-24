@@ -531,11 +531,14 @@ class TalkWindow:
     def record(self, max_s=30):
         mic = Mic()
         try:
+            from sv import lecrec
+            agc = lecrec.Agc(0.0)
+            agc.MAX_GAIN = self.mic_max_gain()
             rate = mic.rate
             chunks, started, quiet_since, t0 = [], False, None, time.time()
             noise = []
             while not self.stop_evt.is_set() and time.time() - t0 < max_s:
-                x = mic.read()
+                x, _g = agc.apply(mic.read())                         # автоусиление до предела, заданного чувствительностью
                 rms = float(np.sqrt(np.mean(x * x))) if len(x) else 0.0
                 self.level = rms
                 self.api.ui(self.draw_mic)
@@ -848,10 +851,38 @@ class TalkWindow:
             ("◀ Назад в меню 4 программ", self.back, "#0d2fd6"),
             ("🎓 Непрерывный перевод (лекция)", self.open_lecture, None),
             ("🎙 Диктофон (речь → текст)", self.open_dictaphone, None),
+            ("🎚 Чувствительность микрофона: %d%%" % int(self.cfg.get("mic_sens", 100)), self.mic_sens_window, None),
                         ("🕘 История", self.history, None),
             ("🎨 Оформление (стиль, тёмный режим)", self.appearance, None),
             ("🔧 Модели, голос, онлайн/офлайн (общие настройки)", self.api.show_main, None),
             ("♻ Сбросить настройки по умолчанию", self.reset_all, "#e5002b")])
+
+    def mic_max_gain(self):
+        """Чувствительность микрофона 0–100 % (по умолчанию 100 — максимум, слышит издалека) = верхний предел автоусиления тихого звука (1…60)."""
+        try:
+            v = max(0.0, min(100.0, float(self.cfg.get("mic_sens", 100)))) / 100.0
+        except Exception:
+            v = 1.0
+        return 1.0 + 59.0 * v * v
+
+    def mic_sens_window(self):
+        P = self.P
+        w = tk.Toplevel(self.win); w.title("Чувствительность микрофона"); w.configure(bg=P["bg"]); w.geometry("440x230"); w.transient(self.win)
+        tk.Label(w, text="🎚 Чувствительность микрофона", bg=P["deep"], fg="#ffffff", font=("Segoe UI", 14, "bold"), padx=14, pady=8).pack(fill="x")
+        var = tk.IntVar(value=int(self.cfg.get("mic_sens", 100)))
+        lab = tk.Label(w, bg=P["bg"], fg=P["text"], font=("Segoe UI", 12, "bold"))
+        lab.pack(pady=(14, 2))
+
+        def upd(v):
+            n = int(float(v))
+            lab.config(text="%d%%%s" % (n, "  (максимум: слышит издалека)" if n >= 100 else ""))
+            self.cfg["mic_sens"] = n
+            self.api.save()
+        tk.Scale(w, from_=0, to=100, orient="horizontal", variable=var, length=380, bg=P["bg"], fg=P["text"], highlightthickness=0,
+                 troughcolor=P["card"], command=upd).pack(padx=20)
+        upd(var.get())
+        tk.Label(w, text="Выше — лучше слышит тихую и далёкую речь (телевизор, собеседник через комнату).\nНиже — меньше посторонних шумов.",
+                 bg=P["bg"], fg=P["sub"], justify="left", wraplength=400).pack(padx=20, pady=8)
 
     def appearance(self):
         P = self.P
@@ -1148,6 +1179,7 @@ class Lecture:
             self.api.ui(lambda: self.state.config(text="Микрофон недоступен: %s" % e)); self.running = False; return
         lr = self.lr
         agc = lr.Agc(0.0)
+        agc.MAX_GAIN = self.tw.mic_max_gain()
         rec = self.ensure_rec()
         try:
             buf, started, quiet_since, noise, t_ui = [], False, None, None, 0.0
