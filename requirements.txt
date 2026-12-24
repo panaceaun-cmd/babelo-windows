@@ -36,3 +36,4 @@ arabic-reshaper
 python-bidi==0.4.2
 py3langid
 opencv-python-headless
+lameenc

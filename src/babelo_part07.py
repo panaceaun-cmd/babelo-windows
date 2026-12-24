@@ -815,6 +815,35 @@ def run_subtitle_module():
             assert lec.alive()
             lec.show("Привет, мир.", "Hello, world."); lec.show("Вторая фраза.", "Second phrase."); r2.update()
             assert lec.texts() == ("Привет, мир. Вторая фраза.", "Hello, world. Second phrase."), "лекция: текст не сплошной"
+            lec.show("Я иду домой.", "I am going home.", [("I", "Я"), ("going", "иду"), ("home", "домой")]); r2.update()
+            _k = len(lec.pairs) - 1
+            _r = lec.out.tag_ranges("s%d" % _k)
+            assert _r and lec.out_tr.tag_ranges("s%d" % _k), "предложения не помечены"
+            _ix = lec.out.index("%s+8c" % _r[0])                               # слово «домой»
+            assert lec.highlight_at(0, _ix), "нажатие на слово не сработало"
+            _h0, _h1 = lec.out.tag_ranges("hl"), lec.out_tr.tag_ranges("hl")
+            assert lec.out.get(_h0[0], _h0[1]) == "домой" and lec.out_tr.get(_h1[0], _h1[1]) == "home", "подсветка пары слов неверна"
+            _rt = lec.out_tr.tag_ranges("s%d" % _k)
+            assert lec.highlight_at(1, lec.out_tr.index("%s+5c" % _rt[0])), "нажатие на слово перевода не сработало"
+            _h0 = lec.out.tag_ranges("hl")
+            assert lec.out.get(_h0[0], _h0[1]) == "иду", "обратная подсветка неверна: %r" % lec.out.get(_h0[0], _h0[1])
+            assert not lec.running and not lec.q, "после нажатия на слово лекция должна стоять"
+            import tempfile as _tf, wave as _wv
+            from sv import lecrec as _lr
+            _d = _tf.mkdtemp()
+            _rc = _lr.Recorder("t", _d); _ag = _lr.Agc(0.0)
+            _x, _g = _ag.apply((np.random.randn(2048) * 0.003).astype(np.float32))
+            assert _g > 5 and float(np.abs(_x).max()) <= 0.98, "автоусиление не подняло тихий звук"
+            _rc.write(_x, 16000); _rc.close()
+            assert _wv.open(_rc.wav).getnframes() == 2048
+            _mp = _rc.to_mp3()
+            assert (_mp and _mp.endswith(".mp3") and os.path.getsize(_mp) > 200) or _mp is None
+            lines.append("OK lecture audio: %s" % ("mp3" if _mp else "wav (no lameenc)"))
+            _tp = _lr.export_txt(lec.pairs, os.path.join(_d, "l.txt"), "T", "ru", "en")
+            assert "I am going home." in open(_tp, encoding="utf-8-sig").read()
+            lec.listen_now(); r2.update()
+            lec.new(); r2.update()
+            lec.show("Привет, мир.", "Hello, world."); lec.show("Вторая фраза.", "Second phrase."); r2.update()
             lec.save(); r2.update()
             assert tw.cfg["lect"] and tw.cfg["lect"][0]["o"].startswith("Привет"), "лекция не сохранилась"
             for ch in tw.win.winfo_children():

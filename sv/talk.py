@@ -3,6 +3,7 @@
 Распознавание, перевод и голоса — общие с остальными направлениями (api передаёт главное окно программы)."""
 import os
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -868,17 +869,29 @@ class TalkWindow:
 
 
 class Lecture:
-    """Непрерывный перевод: запись без остановок → фразы по паузе ≥1 с → распознавание → законченное предложение → перевод → озвучка."""
+    """Непрерывный перевод: запись без остановок → фразы по паузе → распознавание → законченное предложение → перевод → озвучка.
+    Сверху — оригинал, снизу — перевод; нажатие на слово подсвечивает его жёлтым вместе с парным словом в другом окне (запись при этом на паузе).
+    Звук лекции пишется в mp3, текст (оригинал + перевод) — в txt; записи можно слушать и отправлять."""
+    HL = "#ffe94d"
+
     def __init__(self, tw):
+        from sv import lecrec
+        self.lr = lecrec
         self.tw, self.api, self.P = tw, tw.api, tw.P
         P = self.P
         self.src, self.dst = tw.src, tw.dst
         self.running = False
         self.stop_evt = threading.Event()
+        self.speak_ev = threading.Event()
         self.q = []                                              # распознанные куски, ждущие перевода
         self.log_lines = []
+        self.pairs, self.aligns = [], []                         # предложения (оригинал, перевод) и сопоставление слов по ним
+        self.rec, self.parts, self.stem = None, [], None         # запись звука: текущая, готовые части, имя файлов
+        self.lec_id = None
+        self.speaking = False
+        self.level_txt = ""
         self.win = tk.Toplevel(tw.win)
-        self.win.title("🎓 Непрерывный перевод"); self.win.configure(bg=P["bg"]); self.win.geometry("640x760")
+        self.win.title("🎓 Непрерывный перевод"); self.win.configure(bg=P["bg"]); self.win.geometry("700x900")
         self.win.protocol("WM_DELETE_WINDOW", self.close)
         row = tk.Frame(self.win, bg=P["bg"]); row.pack(fill="x", padx=10, pady=8)
         names = ["%s (%s)" % (self.api.langs[c][0], c) for c in tw.codes]
@@ -892,30 +905,46 @@ class Lecture:
         self.speed = tk.DoubleVar(value=1.0)
         tk.Scale(sp, from_=0.7, to=2.2, resolution=0.1, orient="horizontal", variable=self.speed, bg=P["bg"], fg=P["text"],
                  troughcolor=P["card"], highlightthickness=0, length=260).pack(side="left", padx=8)
+        sg = tk.Frame(self.win, bg=P["bg"]); sg.pack(fill="x", padx=10)
+        tk.Label(sg, text="Чувствительность микрофона (0 = авто):", bg=P["bg"], fg=P["text"]).pack(side="left")
+        self.gain = tk.DoubleVar(value=float(tw.cfg.get("lec_gain", 0)))
+        tk.Scale(sg, from_=0, to=40, resolution=1, orient="horizontal", variable=self.gain, bg=P["bg"], fg=P["text"],
+                 troughcolor=P["card"], highlightthickness=0, length=260,
+                 command=lambda v: tw.cfg.__setitem__("lec_gain", float(v))).pack(side="left", padx=8)
         self.phones = tk.BooleanVar(value=True)
         tk.Checkbutton(self.win, text="Наушники (микрофон не глушить во время озвучки)", variable=self.phones, bg=P["bg"], fg=P["text"],
                        selectcolor=P["card"], activebackground=P["bg"], activeforeground=P["text"]).pack(anchor="w", padx=10)
         self.state = tk.Label(self.win, text="Остановлено", bg=P["bg"], fg=P["ink"], font=("Segoe UI", 11, "bold"))
         self.state.pack(anchor="w", padx=10, pady=(6, 0))
+        self.lvl = tk.Label(self.win, text="", bg=P["bg"], fg=P["sub"], font=("Segoe UI", 9))
+        self.lvl.pack(anchor="w", padx=10)
         self.online = tk.BooleanVar(value=bool(tw.cfg.get("dict", {}).get("online", True)))
         tk.Checkbutton(self.win, text="Исправлять ошибки и знаки препинания (онлайн)", variable=self.online, bg=P["bg"], fg=P["text"],
                        selectcolor=P["card"], activebackground=P["bg"], activeforeground=P["text"]).pack(anchor="w", padx=10)
         kw = dict(bg=P["card"], fg=P["text"], insertbackground=P["text"], wrap="word", bd=0, padx=8, pady=6, undo=True,
                   highlightthickness=2, highlightbackground=P["deep"], highlightcolor=P["main"])
-        tk.Label(self.win, text="Текст лекции (можно править)", bg=P["bg"], fg=P["ink"], font=("Segoe UI", 10, "bold"), anchor="w").pack(fill="x", padx=10)
+        tk.Label(self.win, text="Оригинал  (нажмите на слово — оно и его перевод подсветятся жёлтым)", bg=P["bg"], fg=P["ink"],
+                 font=("Segoe UI", 10, "bold"), anchor="w").pack(fill="x", padx=10)
         self.out = tk.Text(self.win, font=("Segoe UI", 12), height=9, **kw)
         self.out.pack(fill="both", expand=True, padx=10, pady=(2, 4))
         tk.Label(self.win, text="Перевод", bg=P["bg"], fg=P["ink"], font=("Segoe UI", 10, "bold"), anchor="w").pack(fill="x", padx=10)
-        self.out_tr = tk.Text(self.win, font=("Segoe UI", 12, "bold"), height=6, **kw)
+        self.out_tr = tk.Text(self.win, font=("Segoe UI", 12, "bold"), height=9, **kw)
         self.out_tr.pack(fill="both", expand=True, padx=10, pady=(2, 6))
-        bar = tk.Frame(self.win, bg=P["bg"]); bar.pack(pady=(0, 10))
+        for side, box in enumerate((self.out, self.out_tr)):
+            box.tag_configure("hl", background=self.HL, foreground="#000000")
+            box.tag_raise("hl")
+            box.bind("<Button-1>", lambda e, s=side: self.on_click(s, e), add="+")
+        bar = tk.Frame(self.win, bg=P["bg"]); bar.pack(pady=(0, 4))
         self.b_go = tw.btn(bar, "▶ Старт", "main", self.toggle); self.b_go.pack(side="left", padx=4)
         tw.btn(bar, "💾 Сохранить", "deep", self.save).pack(side="left", padx=4)
         tw.btn(bar, "📝 Текст", "neutral", self.open_text).pack(side="left", padx=4)
         tw.btn(bar, "📚 Лекции", "neutral", self.library).pack(side="left", padx=4)
         tw.btn(bar, "🆕 Новая", "neutral", self.new).pack(side="left", padx=4)
         tw.btn(bar, "Закрыть", "neutral", self.close).pack(side="left", padx=4)
-        self.lec_id = None
+        bar2 = tk.Frame(self.win, bg=P["bg"]); bar2.pack(pady=(0, 10))
+        tw.btn(bar2, "🎧 Слушать запись", "orange", self.listen).pack(side="left", padx=4)
+        tw.btn(bar2, "📁 Папка с файлами", "neutral", self.open_folder).pack(side="left", padx=4)
+        tw.btn(bar2, "📤 Отправить", "main", self.share).pack(side="left", padx=4)
 
     def alive(self):
         try:
@@ -930,6 +959,7 @@ class Lecture:
         if self.running:
             self.stop(); self.state.config(text="Пауза")
         else:
+            self.clear_hl()
             self.running = True; self.stop_evt.clear(); self.speaking = False
             self.b_go.config(text="⏸ Пауза"); self.state.config(text="Слушаю…")
             threading.Thread(target=self.capture, daemon=True).start()
@@ -938,42 +968,173 @@ class Lecture:
     def stop(self):
         self.running = False; self.stop_evt.set(); self.b_go.config(text="▶ Старт")
 
+    def silence(self):
+        """Остановить всё сразу: запись, очередь перевода и озвучку."""
+        self.stop(); self.q.clear(); self.speak_ev.set()
+
     def new(self):
-        self.out.delete("1.0", "end"); self.out_tr.delete("1.0", "end"); self.log_lines.clear(); self.q.clear(); self.lec_id = None
+        self.silence()
+        self.finish_rec(False)
+        self.out.delete("1.0", "end"); self.out_tr.delete("1.0", "end"); self.log_lines.clear(); self.q.clear()
+        self.pairs.clear(); self.aligns.clear(); self.parts = []; self.stem = None; self.lec_id = None
 
     def close(self):
-        self.stop()
+        self.silence()
+        self.finish_rec(True)
         try:
             self.win.destroy()
         except Exception:
             pass
 
-    def show(self, orig, tr):
-        """Текст идёт сплошным абзацем, без нумерации фраз: оригинал сверху, перевод ниже."""
+    # ------------------------------------------------------------ текст и подсветка слов
+    def show(self, orig, tr, al=None):
+        """Текст идёт сплошным абзацем: оригинал сверху, перевод ниже. Каждое предложение помечено тегом sN — по нему ищется парное слово."""
+        k = len(self.pairs)
+        self.pairs.append((orig, tr)); self.aligns.append(al)
+
         def f():
             if self.alive():
                 for box, s in ((self.out, orig), (self.out_tr, tr)):
-                    cur = box.get("1.0", "end").rstrip("\n")
-                    box.insert("end-1c", ("" if not cur else " ") + s); box.see("end")
+                    if box.get("1.0", "end").strip():
+                        box.insert("end-1c", " ")
+                    box.insert("end-1c", s, ("s%d" % k,)); box.see("end")
         self.api.ui(f)
         self.log_lines.append((orig, tr))
+
+    def rebuild(self, pairs):
+        """Заполняет оба окна готовыми парами предложений (открытие сохранённой лекции)."""
+        self.pairs, self.aligns = [tuple(p) for p in pairs], [None] * len(pairs)
+        for box, j in ((self.out, 0), (self.out_tr, 1)):
+            box.delete("1.0", "end")
+            for k, p in enumerate(self.pairs):
+                if k:
+                    box.insert("end-1c", " ")
+                box.insert("end-1c", p[j], ("s%d" % k,))
+
+    def clear_hl(self):
+        for box in (self.out, self.out_tr):
+            box.tag_remove("hl", "1.0", "end")
+
+    def sent_of(self, box, index):
+        for t in box.tag_names(index):
+            if len(t) > 1 and t[0] == "s" and t[1:].isdigit():
+                return int(t[1:])
+        return None
+
+    def on_click(self, side, ev):
+        try:
+            self.highlight_at(side, "@%d,%d" % (ev.x, ev.y))
+        except Exception as e:
+            self.api.log("Лекция (подсветка): %s" % e)
+
+    def highlight_at(self, side, index):
+        """Нажатие на слово: запись, перевод и озвучка встают на паузу; слово и парное ему слово в другом окне подсвечиваются жёлтым."""
+        lr = self.lr
+        box, other = (self.out, self.out_tr)[side], (self.out_tr, self.out)[side]
+        k = self.sent_of(box, index)
+        if k is None:
+            return False
+        rg = box.tag_ranges("s%d" % k)
+        if not rg:
+            return False
+        s0, s1 = str(rg[0]), str(rg[1])
+        ws = lr.words(box.get(s0, s1))
+        off = len(box.get(s0, index))
+        i = next((n for n, w in enumerate(ws) if w[1] <= off < w[2]), -1)
+        if i < 0:
+            return False
+        if self.running or self.q or self.speaking:
+            self.silence(); self.state.config(text="Пауза: просмотр слов. Нажмите ▶, чтобы продолжить запись.")
+        self.clear_hl()
+        box.tag_add("hl", "%s+%dc" % (s0, ws[i][1]), "%s+%dc" % (s0, ws[i][2]))
+        orng = other.tag_ranges("s%d" % k)
+        if not orng:
+            return True
+        o0, o1 = str(orng[0]), str(orng[1])
+        ow = lr.words(other.get(o0, o1))
+        al = self.aligns[k] if k < len(self.aligns) else None
+        from_orig = side == 0
+        word = ws[i][0]
+
+        def mark(j):
+            if j >= 0 and self.alive():
+                other.tag_remove("hl", "1.0", "end")
+                other.tag_add("hl", "%s+%dc" % (o0, ow[j][1]), "%s+%dc" % (o0, ow[j][2]))
+        j = lr.counterpart(ws, i, ow, align=al, from_orig=from_orig)
+        mark(j)
+        if not lr.has_hit(ws, i, al, from_orig) and getattr(self.api, "reverse", None):    # у модели нет сопоставления: переводим само слово
+            a, b = (self.src, self.dst) if from_orig else (self.dst, self.src)
+
+            def work():
+                try:
+                    rev = self.api.reverse(word, a, b)
+                except Exception:
+                    return
+                j2 = lr.counterpart(ws, i, ow, align=al, rev=rev, from_orig=from_orig)
+                if j2 != j:
+                    self.api.ui(lambda: mark(j2))
+            threading.Thread(target=work, daemon=True).start()
+        return True
+
+    # ------------------------------------------------------------ запись звука и распознавание
+    def ensure_rec(self):
+        if self.rec is None:
+            self.rec = self.lr.Recorder(self.stem and "%s_%d" % (self.stem, len(self.parts) + 1) or None)
+            if not self.stem:
+                self.stem = self.rec.stem
+        return self.rec
+
+    def finish_rec(self, wait):
+        """Закрывает текущую запись: wav → mp3. Возвращает имя готового файла (или None, если записи не было)."""
+        rec, self.rec = self.rec, None
+        if rec is None:
+            return None
+        rec.close()
+        if rec.frames == 0:
+            try:
+                os.remove(rec.wav)
+            except Exception:
+                pass
+            return None
+
+        def conv():
+            try:
+                p = rec.to_mp3() or rec.audio_path()
+            except Exception as e:
+                self.api.log("Лекция (mp3): %s" % e); p = rec.audio_path()
+            if p:
+                self.parts.append(p)
+                self.persist_files()
+        if wait:
+            threading.Thread(target=conv, daemon=True).start()
+        else:
+            conv()
+        return rec
 
     def capture(self):
         try:
             mic = Mic()
         except Exception as e:
             self.api.ui(lambda: self.state.config(text="Микрофон недоступен: %s" % e)); self.running = False; return
+        lr = self.lr
+        agc = lr.Agc(0.0)
+        rec = self.ensure_rec()
         try:
-            buf, started, quiet_since, noise = [], False, None, []
+            buf, started, quiet_since, noise, t_ui = [], False, None, None, 0.0
             while self.running:
-                x = mic.read()
+                agc.manual = float(self.gain.get())
+                x, g = agc.apply(mic.read())                         # автоусиление: тихий звук (телевизор, далёкий голос) поднимается
+                try:
+                    rec.write(x, mic.rate)                           # оригинальный звук лекции пишется целиком
+                except Exception:
+                    pass
                 if getattr(self, "speaking", False) and not self.phones.get():
                     buf, started, quiet_since = [], False, None            # режим динамика: во время озвучки микрофон «глухой»
                     continue
                 rms = float(np.sqrt(np.mean(x * x))) if len(x) else 0.0
-                if len(noise) < 10 and not started:
-                    noise.append(rms)
-                thr = max(0.012, 3.0 * float(np.mean(noise or [0.004])))
+                if not started:                                      # шум помещения отслеживается постоянно, а не только в начале
+                    noise = rms if noise is None else (0.9 * noise + 0.1 * rms if rms < noise * 1.6 else 0.995 * noise + 0.005 * rms)
+                thr = max(0.02, 2.4 * (noise or 0.01))
                 if rms > thr:
                     started, quiet_since = True, None
                 elif started and quiet_since is None:
@@ -982,11 +1143,16 @@ class Lecture:
                     buf.append(x)
                 if not started and len(buf) > 6:
                     buf = buf[-6:]
-                if started and (quiet_since and time.time() - quiet_since > 1.0 or sum(len(b) for b in buf) > mic.rate * 25):
+                if started and (quiet_since and time.time() - quiet_since > 0.8 or sum(len(b) for b in buf) > mic.rate * 15):
                     seg = np.concatenate(buf)
                     buf, started, quiet_since = [], False, None
                     if len(seg) > mic.rate * 0.6:
                         self.q.append(self.api.to16k(seg, mic.rate).astype(np.float32))
+                if time.time() - t_ui > 0.5:
+                    t_ui = time.time()
+                    bars = "█" * max(0, min(20, int(rms / 0.5 * 20)))
+                    txt = "Уровень: %-20s  усиление ×%d%s  запись %d:%02d" % (bars, int(g), " (авто)" if agc.manual <= 0 else "", rec.seconds() // 60, rec.seconds() % 60)
+                    self.api.ui(lambda t=txt: self.alive() and self.lvl.config(text=t))
             if started and buf:                                       # пауза: недосказанное не теряется
                 seg = np.concatenate(buf)
                 if len(seg) > mic.rate * 0.6:
@@ -994,10 +1160,22 @@ class Lecture:
         finally:
             mic.close()
 
+    def translate_sentence(self, text, src, dst):
+        """Перевод + сопоставление слов (у офлайн-модели — по её вниманию)."""
+        al = getattr(self.api, "align", None)
+        if al and src != dst:
+            try:
+                tr, pairs = al(text, src, dst)
+                if tr:
+                    return tr, pairs
+            except Exception as e:
+                self.api.log("Лекция (сопоставление слов): %s" % e)
+        return self.api.translate(text, src, dst), None
+
     def process(self):
         self.api.com_init()
         tts = self.api.new_tts()
-        pending, pend_src = "", None
+        pending = ""
         while self.running or self.q:
             if not self.q:
                 time.sleep(0.1)
@@ -1015,49 +1193,79 @@ class Lecture:
                 if SENT_END.search(pending) or len(pending) > 220 or not self.q and len(pending) > 90:
                     from sv import dictation
                     pending = dictation.fix_text(pending, src, bool(self.online.get()))     # знаки препинания и исправление ошибок
-                    tr = self.api.translate(pending, src, dst)
-                    self.show(pending, tr)
+                    tr, al = self.translate_sentence(pending, src, dst)
+                    self.show(pending, tr, al)
                     pct = int(100 * float(self.speed.get())) + (40 if len(self.q) > 2 else 0)     # при отставании ускоряется само
                     self.speaking = True
+                    self.speak_ev = ev = threading.Event()
                     try:
-                        tts.speak(tr, dst, threading.Event(), min(pct, 300))
+                        tts.speak(tr, dst, ev, min(pct, 300))
                     finally:
                         self.speaking = False
                     pending = ""
             except Exception as e:
                 self.api.log("Лекция: %s" % e)
                 self.api.ui(lambda e=e: self.state.config(text="Ошибка: %s" % e))
-        if pending:                                                  # пауза: дописать и перевести остаток фразы
+        if pending and not self.speak_ev.is_set():                   # пауза: дописать и перевести остаток фразы
             try:
                 from sv import dictation
                 src, dst = self.src, self.dst
                 pending = dictation.fix_text(pending, src, bool(self.online.get()))
-                self.show(pending, self.api.translate(pending, src, dst))
+                tr, al = self.translate_sentence(pending, src, dst)
+                self.show(pending, tr, al)
             except Exception as e:
                 self.api.log("Лекция (остаток): %s" % e)
 
+    # ------------------------------------------------------------ сохранение, файлы, прослушивание, отправка
     def texts(self):
         return self.out.get("1.0", "end").strip(), self.out_tr.get("1.0", "end").strip()
 
     def lectures(self):
         return self.tw.cfg.setdefault("lect", [])
 
+    def cur_pairs(self):
+        return self.pairs if self.pairs else ([(self.texts()[0], self.texts()[1])] if self.texts()[0] else [])
+
+    def persist_files(self):
+        """Запоминает в записи лекции пути к звуку и тексту."""
+        L = self.lectures()
+        if self.lec_id is not None and self.lec_id < len(L):
+            L[self.lec_id]["audio"] = list(self.parts)
+            L[self.lec_id]["stem"] = self.stem
+            self.api.save()
+
+    def write_txt(self):
+        """Текстовый файл: оригинал и перевод по предложениям."""
+        pairs = self.cur_pairs()
+        if not pairs:
+            return None
+        if not self.stem:
+            self.stem = self.lr.new_stem()
+        path = os.path.join(self.lr.lectures_dir(), self.stem + ".txt")
+        self.lr.export_txt(pairs, path, "Лекция " + time.strftime("%d.%m.%Y %H:%M"), self.src, self.dst)
+        return path
+
     def save(self):
-        """Сохраняет лекцию (текст и перевод) в «Лекции» и открывает её текст: править, копировать, переводить, озвучивать, отправлять."""
+        """Сохраняет лекцию (текст, перевод, звук mp3, txt) в «Лекции» и открывает её текст: править, копировать, переводить, озвучивать, отправлять."""
         o, r = self.texts()
         if not o:
             self.state.config(text="Пока нечего сохранять: начните лекцию.")
             return
         if self.running:
-            self.stop(); self.state.config(text="Пауза")
+            self.silence(); self.state.config(text="Пауза")
         L = self.lectures()
+        pairs = [list(p) for p in self.pairs]
         if self.lec_id is not None and self.lec_id < len(L):
-            L[self.lec_id].update(o=o, r=r, src=self.src, dst=self.dst)
+            L[self.lec_id].update(o=o, r=r, src=self.src, dst=self.dst, p=pairs)
         else:
-            L.insert(0, {"t": time.strftime("%d.%m.%Y %H:%M"), "o": o, "r": r, "src": self.src, "dst": self.dst}); self.lec_id = 0
+            L.insert(0, {"t": time.strftime("%d.%m.%Y %H:%M"), "o": o, "r": r, "src": self.src, "dst": self.dst, "p": pairs}); self.lec_id = 0
             del L[100:]
+        self.finish_rec(False)
+        txt = self.write_txt()
+        L[self.lec_id]["txt"] = txt
+        self.persist_files()
         self.api.save()
-        self.state.config(text="Лекция сохранена в «📚 Лекции».")
+        self.state.config(text="Лекция сохранена: звук mp3 и текст txt — в папке «Документы\\Super Translation Panacea\\Lectures».")
         self.open_text()
 
     def open_text(self):
@@ -1069,6 +1277,7 @@ class Lecture:
 
         def on_save(t):
             self.out.delete("1.0", "end"); self.out.insert("1.0", t)
+            self.pairs, self.aligns = [], []
             L = self.lectures()
             if self.lec_id is not None and self.lec_id < len(L):
                 L[self.lec_id]["o"] = t
@@ -1083,17 +1292,194 @@ class Lecture:
         lb = tk.Listbox(w, bg=self.P["card"], fg=self.P["text"], font=("Segoe UI", 11), activestyle="none", selectbackground=self.P["main"])
         lb.pack(fill="both", expand=True, padx=10, pady=10)
         for it in L:
-            lb.insert("end", "%s — %s" % (it["t"], it["o"][:60].replace("\n", " ")))
+            lb.insert("end", "%s%s — %s" % ("🎧 " if it.get("audio") else "", it["t"], it["o"][:60].replace("\n", " ")))
 
         def pick(_=None):
             s = lb.curselection()
             if s:
                 it = L[s[0]]
-                self.out.delete("1.0", "end"); self.out.insert("1.0", it["o"])
-                self.out_tr.delete("1.0", "end"); self.out_tr.insert("1.0", it.get("r", ""))
+                self.silence(); self.finish_rec(False)
+                if it.get("p"):
+                    self.rebuild(it["p"])
+                else:
+                    self.pairs, self.aligns = [], []
+                    self.out.delete("1.0", "end"); self.out.insert("1.0", it["o"])
+                    self.out_tr.delete("1.0", "end"); self.out_tr.insert("1.0", it.get("r", ""))
+                self.parts = [p for p in it.get("audio", []) if os.path.exists(p)]
+                self.stem = it.get("stem")
                 self.lec_id = s[0]; w.destroy(); self.open_text()
         lb.bind("<Double-Button-1>", pick)
         self.tw.btn(w, "Открыть выбранную", "main", pick).pack(pady=(0, 10))
+
+    def ready_files(self, cb):
+        """Готовит mp3 и txt (если лекция ещё идёт — ставит на паузу) и передаёт список путей в cb(paths)."""
+        if self.running:
+            self.silence(); self.state.config(text="Пауза")
+        self.state.config(text="Готовлю файлы…")
+
+        def work():
+            try:
+                self.finish_rec(False)
+                txt = self.write_txt()
+                if self.lec_id is not None and self.lec_id < len(self.lectures()) and txt:
+                    self.lectures()[self.lec_id]["txt"] = txt
+                paths = [p for p in self.parts if os.path.exists(p)] + ([txt] if txt else [])
+            except Exception as e:
+                self.api.log("Лекция (файлы): %s" % e); paths = []
+            self.api.ui(lambda: (self.state.config(text="Файлы готовы." if paths else "Пока нечего отправлять: начните лекцию."), cb(paths)))
+        threading.Thread(target=work, daemon=True).start()
+
+    def open_folder(self):
+        def go(paths):
+            try:
+                if paths:
+                    subprocess.Popen(["explorer", "/select,", os.path.normpath(paths[0])])
+                else:
+                    os.startfile(self.lr.lectures_dir())
+            except Exception as e:
+                self.state.config(text="Не удалось открыть папку: %s" % e)
+        self.ready_files(go)
+
+    def listen(self):
+        """Прослушать записанный звук лекции (все части подряд)."""
+        parts = [p for p in self.parts if os.path.exists(p)]
+        if self.rec is not None or self.running:
+            self.ready_files(lambda paths: self.listen_now())
+            return
+        self.listen_now()
+
+    def listen_now(self):
+        parts = [p for p in self.parts if os.path.exists(p)]
+        if not parts:
+            self.state.config(text="Звука пока нет: нажмите ▶ Старт и запишите лекцию.")
+            return
+        LecturePlayer(self.tw, parts)
+
+    def share(self):
+        """Отправка: файлы копируются в буфер — их можно вставить (Ctrl+V) в WhatsApp, Telegram, Viber и любой другой мессенджер."""
+        def go(paths):
+            if not paths:
+                return
+            m = tk.Menu(self.win, tearoff=0)
+            m.add_command(label="📋 Скопировать файлы (mp3 + txt) — вставить Ctrl+V в мессенджер", command=lambda: self.copy_files(paths))
+            m.add_command(label="💾 Сохранить копии в папку…", command=lambda: self.save_copies(paths))
+            m.add_command(label="📁 Показать в папке", command=lambda: subprocess.Popen(["explorer", "/select,", os.path.normpath(paths[0])]))
+            m.add_separator()
+            txt = self.share_text()
+            import urllib.parse, webbrowser
+            m.add_command(label="✈ Telegram: отправить текст", command=lambda: webbrowser.open("https://t.me/share/url?url=%20&text=" + urllib.parse.quote(txt[:3500])))
+            m.add_command(label="💬 WhatsApp: отправить текст", command=lambda: webbrowser.open("https://wa.me/?text=" + urllib.parse.quote(txt[:3500])))
+            m.add_command(label="✉ Письмо с текстом", command=lambda: webbrowser.open("mailto:?subject=" + urllib.parse.quote("Лекция") + "&body=" + urllib.parse.quote(txt[:1800])))
+            try:
+                m.tk_popup(self.win.winfo_pointerx(), self.win.winfo_pointery())
+            finally:
+                m.grab_release()
+        self.ready_files(go)
+
+    def share_text(self):
+        return "\n\n".join("%s\n%s" % (o, r) for o, r in self.cur_pairs())
+
+    def copy_files(self, paths):
+        """Кладёт файлы в буфер обмена Windows так, как это делает проводник (Ctrl+C на файле)."""
+        try:
+            ps = "Set-Clipboard -Path " + ",".join("'%s'" % p.replace("'", "''") for p in paths)
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            subprocess.run(["powershell", "-NoProfile", "-Command", ps], check=True, timeout=30, creationflags=flags)
+            self.state.config(text="Файлы скопированы. Откройте чат в мессенджере и нажмите Ctrl+V.")
+        except Exception as e:
+            self.state.config(text="Не удалось скопировать файлы: %s. Они лежат в папке Lectures." % e)
+
+    def save_copies(self, paths):
+        d = filedialog.askdirectory(parent=self.win, title="Куда сохранить копии")
+        if not d:
+            return
+        import shutil
+        for p in paths:
+            shutil.copy2(p, d)
+        self.state.config(text="Копии сохранены: %s" % d)
+
+
+class LecturePlayer:
+    """Окно прослушивания записи лекции: пуск/пауза/стоп, перемотка на 10 секунд, части подряд."""
+    def __init__(self, tw, parts):
+        self.tw, self.parts, self.idx, self.base, self.paused = tw, list(parts), 0, 0.0, False
+        P = tw.P
+        self.win = tk.Toplevel(tw.win); self.win.title("🎧 Запись лекции"); self.win.configure(bg=P["bg"]); self.win.geometry("420x190")
+        self.win.protocol("WM_DELETE_WINDOW", self.close)
+        self.lbl = tk.Label(self.win, text="", bg=P["bg"], fg=P["ink"], font=("Segoe UI", 11, "bold")); self.lbl.pack(pady=(14, 4))
+        self.info = tk.Label(self.win, text=os.path.basename(self.parts[0]), bg=P["bg"], fg=P["sub"]); self.info.pack()
+        row = tk.Frame(self.win, bg=P["bg"]); row.pack(pady=12)
+        tw.btn(row, "⏪ 10 с", "neutral", lambda: self.seek(-10)).pack(side="left", padx=3)
+        self.b = tw.btn(row, "⏸ Пауза", "main", self.toggle); self.b.pack(side="left", padx=3)
+        tw.btn(row, "⏹ Стоп", "neutral", self.close).pack(side="left", padx=3)
+        tw.btn(row, "10 с ⏩", "neutral", lambda: self.seek(10)).pack(side="left", padx=3)
+        self.ok = True
+        try:
+            import pygame
+            pygame.mixer.init()
+            self.pg = pygame
+            self.play(0)
+        except Exception as e:
+            self.ok = False
+            self.lbl.config(text="Не удалось воспроизвести: %s" % e)
+        self.tick()
+
+    def play(self, i, start=0.0):
+        self.idx, self.base = i, start
+        m = self.pg.mixer.music
+        m.load(self.parts[i])
+        try:
+            m.play(start=start)
+        except Exception:
+            m.play(); self.base = 0.0
+        self.info.config(text="%s  (часть %d из %d)" % (os.path.basename(self.parts[i]), i + 1, len(self.parts)))
+
+    def pos(self):
+        return self.base + max(0, self.pg.mixer.music.get_pos()) / 1000.0
+
+    def tick(self):
+        try:
+            if not self.win.winfo_exists():
+                return
+            if self.ok and not self.paused:
+                if self.pg.mixer.music.get_busy():
+                    p = int(self.pos()); self.lbl.config(text="%d:%02d" % (p // 60, p % 60))
+                elif self.idx + 1 < len(self.parts):
+                    self.play(self.idx + 1)
+                else:
+                    self.lbl.config(text="Конец записи")
+            self.win.after(300, self.tick)
+        except Exception:
+            pass
+
+    def toggle(self):
+        if not self.ok:
+            return
+        m = self.pg.mixer.music
+        if self.paused:
+            m.unpause(); self.paused = False; self.b.config(text="⏸ Пауза")
+        elif m.get_busy():
+            m.pause(); self.paused = True; self.b.config(text="▶ Играть")
+        else:
+            self.play(0); self.b.config(text="⏸ Пауза")
+
+    def seek(self, d):
+        if not self.ok:
+            return
+        try:
+            self.play(self.idx, max(0.0, self.pos() + d)); self.paused = False; self.b.config(text="⏸ Пауза")
+        except Exception:
+            pass
+
+    def close(self):
+        try:
+            self.pg.mixer.music.stop()
+        except Exception:
+            pass
+        try:
+            self.win.destroy()
+        except Exception:
+            pass
 
 
 def active():

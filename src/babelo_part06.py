@@ -1921,6 +1921,7 @@ class App:
             cfg=CFG, langs=LANGS, save=save_settings, ui=self.ui, log=log, com_init=com_init, to16k=to16k, new_tts=Tts,
             transcribe=lambda audio, lang: HUB.transcribe(audio, lang),
             translate=lambda text, s, d: text if s == d else HUB.translate_plain(text, s, d),
+            align=lambda text, s, d: HUB.translate_aligned(text, s, d), reverse=lambda w, s, d: HUB.reverse_word(w, s, d),
             back=self.show_launcher, show_main=self.show_main)
 
     def open_talk(self):
@@ -1931,6 +1932,7 @@ class App:
             cfg=CFG, langs=LANGS, save=save_settings, ui=self.ui, log=log, com_init=com_init, to16k=to16k, new_tts=Tts,
             transcribe=lambda audio, lang: HUB.transcribe(audio, lang),
             translate=lambda text, s, d: text if s == d else HUB.translate_plain(text, s, d),
+            align=lambda text, s, d: HUB.translate_aligned(text, s, d), reverse=lambda w, s, d: HUB.reverse_word(w, s, d),
             back=self.show_launcher, show_main=self.show_main)
         talk.show(self.root, api)
 
