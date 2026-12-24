@@ -2385,12 +2385,22 @@ class App:
         threading.Thread(target=run, daemon=True).start()
 
     def banner_start(self):
-        """Кнопка сверху «Начать перевод»: если перевод уже идёт — запускает его заново для текущего видео."""
+        """Верхняя кнопка «Начать перевод»: берёт видео из окна браузера, которое сейчас впереди (в том числе нового окна и нового видео)."""
+        if self._ext_busy:
+            return
+        pid = self.browser.proc.pid if self.browser.proc else None
+        if foreground_external_browser(self.browser.profile, pid):
+            threading.Thread(target=self.external_flow, daemon=True).start()          # прежний перевод остановится при открытии нового видео
+            return
         if self.engine is not None or self.filesess is not None:
-            self.stop()
-            self.root.after(900, self.start)
+            self.stop()                                                                # впереди окно видео Video Translation или другое окно: заново для текущего видео
+            self.root.after(900, self.banner_start_idle)
         else:
-            self.start()
+            self.banner_start_idle()
+
+    def banner_start_idle(self):
+        if self.engine is None and self.filesess is None and not self.starting:
+            self.start_video()
 
     def banner_stop(self):
         self.stop()
@@ -2402,6 +2412,8 @@ class App:
                     self.banner.show_ctl()
                 else:
                     self.banner.hide_ctl()
+                    if not self.browser.alive:
+                        self.banner.ctl_dismissed = False                 # окно видео закрыто: при следующем открытии кнопки появятся снова
             want = bool(CFG.get("br_bar2", False)) and self.browser.alive
             if want and not self.bar.dismissed:
                 self.bar.show()

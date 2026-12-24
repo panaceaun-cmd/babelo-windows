@@ -1267,54 +1267,57 @@ class Banner:
         self.on_stop = None
 
     def _ensure_mode(self):
-        """Кнопка «Режим перевода» рядом с подсказкой: по нажатию режим меняется прямо во время просмотра."""
-        if self.mwin is not None:
-            return
-        m = tk.Toplevel(self.root)
-        m.overrideredirect(True)
-        m.attributes("-topmost", True)
-        m.configure(bg="black")
-        self.mbtn = tk.Label(m, text="", fg="white", bg="#1f6b3a", font=("Segoe UI", 12, "bold"), padx=14, pady=5, cursor="hand2",
-                             bd=2, relief="raised")
-        self.mbtn.pack(padx=2, pady=2)
-        self.mbtn.bind("<Button-1>", lambda e: self.on_mode() if self.on_mode else None)
-        m.withdraw()
-        m.update_idletasks()
-        exstyle(m, False)                                     # без фокуса, но мышь работает: видео не сбивается
-        self.mwin = m
+        """Кнопка «Режим перевода» теперь в общем окошке кнопок (см. _ensure_ctl)."""
+        self._ensure_ctl()
 
     def _ensure_ctl(self):
-        """Две кнопки сверху экрана рядом с подсказкой: «Начать перевод» и «Стоп» (мышью, без фокуса — видео не сбивается)."""
+        """Одно окошко кнопок сверху экрана: «Режим перевода», «Начать перевод», «Стоп» и общий крестик (мышью, без фокуса — видео не сбивается)."""
         if self.cwin is not None:
             return
         c = tk.Toplevel(self.root)
         c.overrideredirect(True)
         c.attributes("-topmost", True)
         c.configure(bg="black")
+        f = ("Segoe UI", 12, "bold")
+        self.mbtn = tk.Label(c, text="", fg="white", bg="#34495e", font=f, padx=14, pady=5, cursor="hand2", bd=2, relief="raised")
+        self.mbtn.pack(side="left", padx=2, pady=2)
+        self.mbtn.bind("<Button-1>", lambda e: self.on_mode() if self.on_mode else None)
         for txt, bg, cb in (("▶ Начать перевод", "#1f6b3a", lambda: self.on_start and self.on_start()),
-                            ("■ Стоп", "#a32020", lambda: self.on_stop and self.on_stop())):
-            b = tk.Label(c, text=txt, fg="white", bg=bg, font=("Segoe UI", 12, "bold"), padx=14, pady=5, cursor="hand2", bd=2, relief="raised")
+                            ("■ Стоп", "#a32020", lambda: self.on_stop and self.on_stop()),
+                            ("✕", "#555555", self.dismiss_ctl)):
+            b = tk.Label(c, text=txt, fg="white", bg=bg, font=f, padx=(14 if txt != "✕" else 10), pady=5, cursor="hand2", bd=2, relief="raised")
             b.pack(side="left", padx=2, pady=2)
-            b.bind("<Button-1>", lambda e, f=cb: f())
+            b.bind("<Button-1>", lambda e, fn=cb: fn())
         c.withdraw()
         c.update_idletasks()
         exstyle(c, False)
         self.cwin = c
+        self.mwin = c
+
+    def dismiss_ctl(self):
+        """Общий крестик: прячет все кнопки до следующего включения перевода."""
+        self.ctl_dismissed = True
+        self.hide_ctl()
 
     def show_ctl(self):
+        if getattr(self, "ctl_dismissed", False):
+            return
         try:
             self._ensure_ctl()
+            self.refresh_mode()
             self.cwin.update_idletasks()
             cw, ch = self.cwin.winfo_reqwidth(), self.cwin.winfo_reqheight()
             sw = self.cwin.winfo_screenwidth()
-            x, y = 8, 4
-            if self.win is not None and self.active:                          # слева от подсказки; не помещается — под ней
+            x, y = max(0, (sw - cw) // 2), 4
+            if self.win is not None and self.active:                          # справа от подсказки; не помещается — слева; иначе под ней
                 hw, hh = self.win.winfo_reqwidth(), self.win.winfo_reqheight()
-                x = (sw - hw) // 2 - cw - 8
-                if x < 0:
-                    x, y = 8, hh + 6
-                    if self.mwin is not None and self.mwin.winfo_ismapped():
-                        y += self.mwin.winfo_reqheight() + 4
+                hx = (sw - hw) // 2
+                if hx + hw + 8 + cw <= sw:
+                    x, y = hx + hw + 8, 4
+                elif hx - 8 - cw >= 0:
+                    x, y = hx - 8 - cw, 4
+                else:
+                    x, y = max(0, (sw - cw) // 2), hh + 6
             self.cwin.geometry("%dx%d+%d+%d" % (cw, ch, x, y))
             self.cwin.deiconify()
             self.cwin.lift()
@@ -1354,26 +1357,13 @@ class Banner:
         self.win.geometry("%dx%d+%d+%d" % (w, h, max(0, (sw - w) // 2), 4))
         self.win.deiconify()
         self.win.lift()
-        try:
-            self._ensure_mode()
-            self.refresh_mode()
-            self.mwin.update_idletasks()
-            mw, mh = self.mwin.winfo_reqwidth(), self.mwin.winfo_reqheight()
-            x = (sw + w) // 2 + 8
-            y = 4
-            if x + mw > sw:                                   # справа не помещается — под подсказкой, по центру
-                x, y = max(0, (sw - mw) // 2), h + 6
-            self.mwin.geometry("%dx%d+%d+%d" % (mw, mh, x, y))
-            self.mwin.deiconify()
-            self.mwin.lift()
-        except Exception:
-            pass
         self.show_ctl()
 
     def on(self, text):
         """Включить подсказку: она видна, пока идёт перевод."""
         self._ensure()
         self.active = True
+        self.ctl_dismissed = False
         self.hint.config(text=text)
         self.status(self.stat_text)
 
