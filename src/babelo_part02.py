@@ -1262,6 +1262,9 @@ class Banner:
         self.mwin = None
         self.mbtn = None
         self.on_mode = None                                   # вызывается по нажатию кнопки режима (её ставит программа)
+        self.cwin = None                                      # окошко с кнопками «Начать перевод» и «Стоп»
+        self.on_start = None
+        self.on_stop = None
 
     def _ensure_mode(self):
         """Кнопка «Режим перевода» рядом с подсказкой: по нажатию режим меняется прямо во время просмотра."""
@@ -1279,6 +1282,48 @@ class Banner:
         m.update_idletasks()
         exstyle(m, False)                                     # без фокуса, но мышь работает: видео не сбивается
         self.mwin = m
+
+    def _ensure_ctl(self):
+        """Две кнопки сверху экрана рядом с подсказкой: «Начать перевод» и «Стоп» (мышью, без фокуса — видео не сбивается)."""
+        if self.cwin is not None:
+            return
+        c = tk.Toplevel(self.root)
+        c.overrideredirect(True)
+        c.attributes("-topmost", True)
+        c.configure(bg="black")
+        for txt, bg, cb in (("▶ Начать перевод", "#1f6b3a", lambda: self.on_start and self.on_start()),
+                            ("■ Стоп", "#a32020", lambda: self.on_stop and self.on_stop())):
+            b = tk.Label(c, text=txt, fg="white", bg=bg, font=("Segoe UI", 12, "bold"), padx=14, pady=5, cursor="hand2", bd=2, relief="raised")
+            b.pack(side="left", padx=2, pady=2)
+            b.bind("<Button-1>", lambda e, f=cb: f())
+        c.withdraw()
+        c.update_idletasks()
+        exstyle(c, False)
+        self.cwin = c
+
+    def show_ctl(self):
+        try:
+            self._ensure_ctl()
+            self.cwin.update_idletasks()
+            cw, ch = self.cwin.winfo_reqwidth(), self.cwin.winfo_reqheight()
+            sw = self.cwin.winfo_screenwidth()
+            x, y = 8, 4
+            if self.win is not None and self.active:                          # слева от подсказки; не помещается — под ней
+                hw, hh = self.win.winfo_reqwidth(), self.win.winfo_reqheight()
+                x = (sw - hw) // 2 - cw - 8
+                if x < 0:
+                    x, y = 8, hh + 6
+                    if self.mwin is not None and self.mwin.winfo_ismapped():
+                        y += self.mwin.winfo_reqheight() + 4
+            self.cwin.geometry("%dx%d+%d+%d" % (cw, ch, x, y))
+            self.cwin.deiconify()
+            self.cwin.lift()
+        except Exception:
+            pass
+
+    def hide_ctl(self):
+        if self.cwin is not None:
+            self.cwin.withdraw()
 
     def refresh_mode(self):
         if self.mbtn is not None:
@@ -1323,6 +1368,7 @@ class Banner:
             self.mwin.lift()
         except Exception:
             pass
+        self.show_ctl()
 
     def on(self, text):
         """Включить подсказку: она видна, пока идёт перевод."""
@@ -1350,6 +1396,7 @@ class Banner:
             self.win.withdraw()
         if self.mwin is not None:
             self.mwin.withdraw()
+        self.hide_ctl()
 
 class Subtitles:
     """Субтитры внизу экрана: белое на чёрном. Наведите мышь на слово перевода — сверху появится слово оригинала жёлтым."""

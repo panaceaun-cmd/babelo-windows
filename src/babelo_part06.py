@@ -1311,6 +1311,8 @@ class App:
         self.subs = Subtitles(self.root)
         self.banner = Banner(self.root)
         self.banner.on_mode = self.cycle_mode
+        self.banner.on_start = self.banner_start
+        self.banner.on_stop = self.banner_stop
         self.menu = Menu(self)
         self.cur_dir = None                                       # выбранное в меню 4 программ направление (None — ещё не выбрано)
         self.video_closed = False
@@ -2382,8 +2384,24 @@ class App:
                 log(traceback.format_exc())
         threading.Thread(target=run, daemon=True).start()
 
+    def banner_start(self):
+        """Кнопка сверху «Начать перевод»: если перевод уже идёт — запускает его заново для текущего видео."""
+        if self.engine is not None or self.filesess is not None:
+            self.stop()
+            self.root.after(900, self.start)
+        else:
+            self.start()
+
+    def banner_stop(self):
+        self.stop()
+
     def _bar_watch(self):
         try:
+            if not self.banner.active:                            # кнопки видны и пока открыто окно видео, даже если перевод ещё не включён
+                if self.browser.alive and not self.starting:
+                    self.banner.show_ctl()
+                else:
+                    self.banner.hide_ctl()
             want = bool(CFG.get("br_bar2", False)) and self.browser.alive
             if want and not self.bar.dismissed:
                 self.bar.show()
