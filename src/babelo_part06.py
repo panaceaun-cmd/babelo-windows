@@ -1896,6 +1896,18 @@ class App:
         except Exception as e:
             log("Subtitle Voice: %s" % e)
 
+    def show_launcher_front(self):
+        """Нажали ярлык, а программа уже работает (например, в трее): показать меню 4 программ поверх всех окон."""
+        from sv import launcher
+        cur = launcher.Launcher.current
+        if cur is not None and cur.alive():
+            cur.bring_front()
+        else:
+            self.show_launcher()
+            cur = launcher.Launcher.current
+            if cur is not None and cur.alive():
+                cur.bring_front()
+
     def show_launcher(self):
         from sv import launcher
         cur = launcher.Launcher.current

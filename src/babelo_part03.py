@@ -305,9 +305,9 @@ class LocalServer:
                         if APP_REF is not None:
                             APP_REF.ui(APP_REF.show_launcher)
                         self._send(200, {"ok": True})
-                    elif self.path == "/app/show":
+                    elif self.path == "/app/show":                              # повторный запуск ярлыка: меню 4 программ
                         if APP_REF is not None:
-                            APP_REF.ui(APP_REF.show_main)
+                            APP_REF.ui(APP_REF.show_launcher_front)
                         self._send(200, {"ok": True})
                     elif self.path == "/translate/plain":                       # общий переводчик NLLB для Subtitle Voice
                         src, tgt = body.get("src"), body.get("tgt")
