@@ -838,8 +838,26 @@ class BuiltinBrowser:
         args += ["--app=" + url] if CFG.get("br_mode") == "app" else [url]
         self.stop_evt.clear()
         self.pages = {}
+        self.kill_stale(self.profile)                              # остался браузер этого профиля с прошлого запуска/обновления: он «перехватывает» новый и не открывает порт управления
         self.proc = subprocess.Popen(args)
         threading.Thread(target=self._watch, daemon=True).start()
+
+    @staticmethod
+    def kill_stale(profile):
+        """Закрывает процессы браузера, запущенные с профилем Video Translation (чужой Chrome/Edge не трогает)."""
+        try:
+            key = os.path.basename(os.path.normpath(profile)).replace("'", "''")
+            full = os.path.normpath(profile).replace("'", "''")
+            ps = ("$n=0; Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine -like '*%s*' -and $_.ProcessId -ne $PID "
+                  "-and $_.Name -match 'chrome|msedge|brave|opera|vivaldi|browser' } | ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force; $n++ } catch {} }; Write-Output $n" % full)
+            r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True, text=True,
+                               timeout=20, creationflags=0x08000000)
+            n = (r.stdout or "").strip()
+            if n and n != "0":
+                log("встроенный браузер: закрыто старых процессов с этим профилем: %s" % n)
+                time.sleep(1.0)
+        except Exception as e:
+            log("встроенный браузер: очистка старых процессов: %s" % e)
 
     def _watch(self):
         import requests
@@ -960,6 +978,8 @@ class BuiltinBrowser:
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except Exception:
             pass
+        if self.profile:
+            threading.Thread(target=self.kill_stale, args=(self.profile,), daemon=True).start()
 
 # ---------------------------------------------------------------- положение и размер окон запоминаются
 def _vscreen():
