@@ -919,7 +919,7 @@ def main():
     if k32.GetLastError() == 183:
         try:                                                       # окно уже работающей программы — на передний план
             import requests
-            requests.post("http://127.0.0.1:%d/app/show" % LocalServer.PORT, json={}, timeout=3).raise_for_status()
+            requests.post("http://127.0.0.1:%d/app/menu" % LocalServer.PORT, json={}, timeout=3).raise_for_status()
             return
         except Exception:
             pass
