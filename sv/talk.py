@@ -288,6 +288,7 @@ class TalkWindow:
         self.icon_btn(tools, "back", self.back, 40, lambda: self.btn(tools, "◀ Назад", "neutral", self.back, pady=3)).pack(side="left", padx=4)
         for name, cmd in (("history", self.history), ("cap", self.open_lecture), ("mic", self.open_dictaphone), ("broom", self.clear)):
             self.icon_btn(tools, name, cmd, 44).pack(side="left", padx=3)
+        self.btn(tools, "👥 Собеседник", "orange", self.open_duplex, pady=3).pack(side="left", padx=8)
         self.icon_btn(tools, "gear", self.menu, 44).pack(side="right", padx=4)
         # быстрая громкость озвучки: значок (нажатие — выключить/включить) и ползунок 0–100 %
         vf = tk.Frame(tools, bg=P["bg"]); vf.pack(side="right", padx=(4, 10))
@@ -779,6 +780,11 @@ class TalkWindow:
             pass
 
     def close(self):
+        try:
+            if getattr(self, "dup", None):
+                self.dup.stop()
+        except Exception:
+            pass
         self.stop_evt.set()
         if self.lec:
             self.lec.stop()
@@ -917,6 +923,10 @@ class TalkWindow:
             self.api.save(); self.build()
 
     # ------------------------------------------------------------ режим «Лекция»
+    def open_duplex(self):
+        from sv import duplex
+        duplex.open_window(self)
+
     def open_dictaphone(self):
         from sv import dictation
         if getattr(self, "dic", None) and self.dic.alive():
