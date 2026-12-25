@@ -1430,7 +1430,13 @@ class App:
         vks = {"F6": 0x75, "F7": 0x76, "F8": 0x77, "F9": 0x78, "F10": 0x79, "F11": 0x7A, "F12": 0x7B}
         key = CFG.get("menu_key", "F10")
         u.RegisterHotKey(None, 3, 0x4003, 0x54)                   # Ctrl+Alt+T: быстрый перевод выделенного текста
-        if not u.RegisterHotKey(None, 1, 0x4000, vks.get(key, 0x79)):          # MOD_NOREPEAT; клавиша вызова меню (по умолчанию F10)
+        ok = False
+        for _try in range(12):                                    # сразу после обновления/перезапуска прежний экземпляр ещё закрывается и держит клавишу: ждём до ~18 с
+            if u.RegisterHotKey(None, 1, 0x4000, vks.get(key, 0x79)):          # MOD_NOREPEAT; клавиша вызова меню (по умолчанию F10)
+                ok = True
+                break
+            time.sleep(1.5)
+        if not ok:
             self.ui(self.set_status, "Клавиша %s занята другой программой. Закройте её или выберите другую клавишу в меню Super Translation." % key)
             return
         while u.GetMessageW(ctypes.byref(msg), None, 0, 0) != 0:
@@ -1460,6 +1466,8 @@ class App:
         now = time.time()
         quick = now - self.last_f10 < 0.45
         self.last_f10 = now
+        first = not getattr(self, "f10_seen", False)               # самое первое нажатие за сеанс: всегда показать меню 4 программ (не прятать его)
+        self.f10_seen = True
         if quick:                                                 # двойное F10: полный перезапуск программы
             self.restart_program()
         elif self.cur_dir == "video" and foreground_external_browser(self.browser.profile, self.browser.proc.pid if self.browser.proc else None):
@@ -1468,7 +1476,7 @@ class App:
             from sv import launcher
             cur = launcher.Launcher.current
             if cur is not None and cur.alive():
-                if cur.is_front():
+                if cur.is_front() and not first:
                     cur.close()                                   # меню 4 программ перед глазами: F10 прячет его
                 else:
                     cur.bring_front()                             # меню закрыто другим окном: F10 выводит его на передний план
