@@ -91,7 +91,7 @@ class App(ExtrasMixin, AreasMixin, ProfilesMixin):
         self.tray = None
         self.show_evt = None
         if "--uitest" not in sys.argv:
-            self.show_evt = ctypes.windll.kernel32.CreateEventW(None, False, False, "SubtitleVoice_show_window")
+            self.show_evt = ctypes.windll.kernel32.CreateEventW(None, False, False, "SuperTranslation_SV_show_window")
             self.tray = Tray(lambda: self.ui_q.put(self.show_window), lambda: self.ui_q.put(self.toggle),
                              lambda: self.ui_q.put(self.quit), lambda: self.reading, lambda: self.cfg["hotkey"])
             if not self.tray.start():
@@ -1302,10 +1302,10 @@ def main():
         pass
 
     # только одна копия программы
-    mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "SubtitleVoice_single_instance" + ("_ui" if uitest else ""))
+    mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "SuperTranslation_SV_single_instance" + ("_ui" if uitest else ""))
     if ctypes.windll.kernel32.GetLastError() == 183:
         try:                                           # просим первую копию показать своё окно
-            ev = ctypes.windll.kernel32.OpenEventW(0x0002, False, "SubtitleVoice_show_window")
+            ev = ctypes.windll.kernel32.OpenEventW(0x0002, False, "SuperTranslation_SV_show_window")
             if ev:
                 ctypes.windll.kernel32.SetEvent(ev)
                 return

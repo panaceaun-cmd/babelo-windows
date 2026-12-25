@@ -1998,6 +1998,7 @@ class App:
         if self.sv_pid():                                         # уже запущен (спрятан в значок): просто показать окно
             self.flag_file("sv_show.flag", "show")
             return
+        self.kill_old_subtitle_voice()                            # прежний отдельный Subtitle Voice 1.19.1 перехватывал окно
         cmd = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, os.path.abspath(sys.argv[0])]
         env = dict(os.environ)
         env["BABELO_OVERLAY"] = "1"                               # модуль запускается из той же сборки, без подмены кода
@@ -2041,6 +2042,34 @@ class App:
             save_settings()
             self.refresh_models_state()
             self.set_status("Онлайн-режим: нужен интернет, модели скачивать не нужно.")
+
+    def kill_old_subtitle_voice(self):
+        """Прежняя отдельная программа Subtitle Voice (1.x, ставилась отдельным установщиком) держала те же имена окна и автозапуск,
+        поэтому вместо нового окна открывалось старое. Закрываем её процессы и убираем её автозапуск (саму папку и ярлыки не трогаем)."""
+        if os.name != "nt":
+            return
+        import subprocess
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_READ | winreg.KEY_SET_VALUE) as k:
+                try:
+                    val = str(winreg.QueryValueEx(k, "SubtitleVoice")[0])
+                    if "subtitlevoice" in val.lower() and "panacea" not in val.lower():
+                        winreg.DeleteValue(k, "SubtitleVoice")
+                        log("автозапуск прежней отдельной программы Subtitle Voice убран")
+                except OSError:
+                    pass
+        except Exception as e:
+            log("автозапуск прежнего Subtitle Voice: %s" % e)
+        ps = ("Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.Name -match '^SubtitleVoice(\\.exe)?$' } | "
+              "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; 'killed ' + $_.Name }")
+        try:
+            r = subprocess.run(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps], capture_output=True, text=True,
+                               creationflags=0x08000000, timeout=25)
+            if "killed" in (r.stdout or ""):
+                log("закрыта прежняя отдельная программа Subtitle Voice: теперь Subtitle Voice открывается только из Super Translation")
+        except Exception as e:
+            log("поиск прежнего Subtitle Voice: %s" % e)
 
     def kill_stray_screen(self):
         """Старая отдельная программа ScreenTranslate (своя папка, свой значок у часов) или прежний фоновый экземпляр держат F8/F9 и не дают
@@ -2093,6 +2122,7 @@ class App:
             log("ScreenTranslator в фоне не запустился: %s" % e)
 
     def start_screen_background(self):
+        threading.Thread(target=self.kill_old_subtitle_voice, daemon=True).start()
         """ScreenTranslator в фоне (окно спрятано, значка у часов нет): F8 и F9 работают сразу, как F10 и F11."""
         threading.Thread(target=self._spawn_screen, args=(False,), daemon=True).start()
 
