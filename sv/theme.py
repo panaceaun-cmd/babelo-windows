@@ -175,11 +175,11 @@ def _round_widgets(root, st, dark):
             continue
         st.layout(name, [(el, {"sticky": "nswe", "children": [("Button.padding", {"sticky": "nswe", "children": [
             ("Button.label", {"sticky": "nswe"})]})]})])
-        st.configure(name, padding=(20, 11), anchor="center", foreground="white", font=("Segoe UI", 11, "bold"))
+        st.configure(name, padding=(22, 14), anchor="center", foreground="white", font=("Segoe UI", 12, "bold"))
     for nm_ in ("TButton", "Soft.TButton", "TabOn.TButton", "TabOff.TButton"):       # светлые кнопки и закладки — тёмный текст
         st.configure(nm_, foreground="#14213d")
-    st.configure("TabOn.TButton", padding=(10, 14), font=("Segoe UI", 12, "bold"))
-    st.configure("TabOff.TButton", padding=(10, 14), font=("Segoe UI", 12, "bold"))
+    st.configure("TabOn.TButton", padding=(10, 18), font=("Segoe UI", 14, "bold"))
+    st.configure("TabOff.TButton", padding=(10, 18), font=("Segoe UI", 14, "bold"))
     sel_top, sel_bot = ("#ffe45c", "#ffc800") if not dark else (P["sel"], P["sel"])
     if not dark:
         sel_top, sel_bot = _mix(_hex(P["head"]), (255, 255, 255), 0.35), P["head"]
