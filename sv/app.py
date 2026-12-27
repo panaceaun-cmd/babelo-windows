@@ -189,14 +189,22 @@ class App(ExtrasMixin, AreasMixin, ProfilesMixin):
         self.hdr_area.bind("<<ComboboxSelected>>", lambda e: self.select_area(self.hdr_area.current()))
         self.hint_var = tk.StringVar()
         tk.Label(info, textvariable=self.hint_var, bg=YEL, fg=Pl["head_hint"], wraplength=700, justify="left").pack(anchor="w")
-        row = ttk.Frame(top)
-        row.pack(fill="x")
-        ttk.Button(row, text="◀ Назад", command=self.back_to_menu, style="Navy.TButton").pack(side="left", padx=(0, 6), fill="x", expand=True)
-        self.start_btn = ttk.Button(row, command=self.toggle, style="Green.TButton")
-        self.start_btn.pack(side="left", fill="x", expand=True)
-        ttk.Button(row, text="🎯 Выбрать область субтитров", command=self.pick_region, style="Orange.TButton").pack(side="left", padx=8, fill="x", expand=True)
-        ttk.Button(row, text="📄 Читать документ…", command=self.open_doc_reader, style="Purple.TButton").pack(side="left", fill="x", expand=True)
-        ttk.Button(row, text="✖ Закрыть программу полностью", command=self.close_all, style="Red.TButton").pack(side="left", padx=(8, 0), fill="x", expand=True)
+        from sv.launcher import PillBtn
+        tbg = ttk.Style().lookup("TFrame", "background") or "#1b1f2e"
+        acts = ttk.Frame(top)                                     # крупные глянцевые кнопки в два столбца — как в меню Android и остальных программ
+        acts.pack(fill="x")
+        for c_ in (0, 1):
+            acts.columnconfigure(c_, weight=1, uniform="act")
+
+        def pill(r_, c_, text, cmd, kind):
+            b_ = PillBtn(acts, text, cmd, kind, bg=tbg, h=54, minw=260)
+            b_.grid(row=r_, column=c_, padx=4, pady=4, sticky="ew")
+            return b_
+        pill(0, 0, "◀ Назад в меню Super Translation", self.back_to_menu, "navy")
+        pill(0, 1, "✖ Закрыть программу полностью", self.close_all, "red")
+        self.start_btn = pill(1, 0, "▶ Начать озвучку", self.toggle, "green")
+        pill(1, 1, "🎯 Выбрать область субтитров", self.pick_region, "orange")
+        pill(2, 0, "📄 Читать документ…", self.open_doc_reader, "purple")
         self.region_var = tk.StringVar()
         ttk.Label(top, textvariable=self.region_var).pack(anchor="w", pady=(6, 0))
 

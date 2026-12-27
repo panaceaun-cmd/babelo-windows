@@ -15,7 +15,12 @@ class PillTabs(ttk.Frame):
     def add(self, child, text="", **kw):
         i = len(self.pages)
         self.pages.append(child)
-        b = ttk.Button(self.bar, text=text, style="TabOff.TButton", takefocus=0, command=lambda c=child: self.select(c))
+        from sv.launcher import PillBtn
+        try:
+            bg = ttk.Style().lookup("TFrame", "background") or "#1b1f2e"
+        except Exception:
+            bg = "#1b1f2e"
+        b = PillBtn(self.bar, text, lambda c=child: self.select(c), "navy", bg=bg, h=54, minw=200)   # глянцевые таблетки — как в остальных меню
         r, c = divmod(i, self.cols)
         b.grid(row=r, column=c, sticky="nsew", padx=3, pady=3)
         self.bar.columnconfigure(c, weight=1, uniform="pt")
@@ -39,10 +44,10 @@ class PillTabs(ttk.Frame):
         for p, b in zip(self.pages, self.btns):
             if p is child:
                 p.pack(fill="both", expand=True)
-                b.configure(style="TabOn.TButton")
+                b.set_kind("gold")
             else:
                 p.pack_forget()
-                b.configure(style="TabOff.TButton")
+                b.set_kind("navy")
         self.cur = child
         try:
             self.event_generate("<<NotebookTabChanged>>")

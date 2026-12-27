@@ -162,7 +162,8 @@ def wide_button(card, name, w, h, hover=False):
 _PILL = {"navy": ((70, 95, 200), (18, 32, 110), "#ffffff", (10, 20, 75)), "green": ((90, 215, 70), (25, 135, 25), "#ffffff", (15, 95, 15)),
          "red": ((255, 100, 95), (190, 20, 30), "#ffffff", (125, 10, 20)), "blue": ((70, 140, 255), (10, 70, 190), "#ffffff", (8, 45, 130)),
          "gold": ((255, 238, 110), (245, 180, 0), "#4a2a00", (170, 110, 0)),
-         "purple": ((190, 120, 255), (95, 40, 190), "#ffffff", (65, 25, 130))}
+         "purple": ((190, 120, 255), (95, 40, 190), "#ffffff", (65, 25, 130)),
+         "orange": ((255, 190, 90), (225, 105, 0), "#ffffff", (150, 70, 0))}
 _PILL_CACHE = {}
 
 
@@ -216,6 +217,18 @@ class PillBtn(tk.Canvas):
         self.bind("<ButtonPress-1>", lambda e: self._set(self._hover, True))
         self.bind("<ButtonRelease-1>", self._up)
         self._draw()
+
+    def set_kind(self, kind):
+        a = list(self._a); a[2] = kind; self._a = tuple(a)
+        self._draw()
+
+    def config(self, **kw):                                  # как у обычной кнопки: .config(text=...)
+        if "text" in kw:
+            self.set_text(kw.pop("text"))
+        if kw:
+            super().config(**kw)
+
+    configure = config
 
     def set_text(self, text):
         try:
