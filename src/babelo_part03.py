@@ -305,6 +305,10 @@ class LocalServer:
                         if APP_REF is not None:
                             APP_REF.ui(APP_REF.show_launcher)
                         self._send(200, {"ok": True})
+                    elif self.path == "/app/quit":                              # красная кнопка «Полное закрытие» из любой программы
+                        if APP_REF is not None:
+                            APP_REF.ui(APP_REF.full_close)
+                        self._send(200, {"ok": True})
                     elif self.path == "/app/show":
                         if APP_REF is not None:
                             APP_REF.ui(APP_REF.show_main)

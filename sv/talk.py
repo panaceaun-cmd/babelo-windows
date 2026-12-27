@@ -290,6 +290,7 @@ class TalkWindow:
             self.icon_btn(tools, name, cmd, 44).pack(side="left", padx=3)
         self.btn(tools, "👥 Собеседник", "orange", self.open_duplex, pady=3).pack(side="left", padx=8)
         self.icon_btn(tools, "gear", self.menu, 44).pack(side="right", padx=4)
+        self.btn(tools, "✖ Закрыть всё", "red", self.quit_all, pady=3).pack(side="right", padx=4)
         # быстрая громкость озвучки: значок (нажатие — выключить/включить) и ползунок 0–100 %
         vf = tk.Frame(tools, bg=P["bg"]); vf.pack(side="right", padx=(4, 10))
         self.vol_var = tk.IntVar(value=int(self.api.cfg.get("volume", 100)))
@@ -923,6 +924,16 @@ class TalkWindow:
             self.api.save(); self.build()
 
     # ------------------------------------------------------------ режим «Лекция»
+    def quit_all(self):
+        """Красная кнопка: полностью закрыть программу (все 4 направления)."""
+        from tkinter import messagebox
+        if not messagebox.askyesno("Super Translation Panacea", "Закрыть программу полностью?", parent=self.win):
+            return
+        self.close()
+        q = getattr(self.api, "quit", None)
+        if q:
+            self.api.ui(q)
+
     def open_duplex(self):
         from sv import duplex
         duplex.open_window(self)
@@ -1257,7 +1268,17 @@ class Lecture:
             audio = self.q.pop(0)
             src, dst = self.src, self.dst
             try:
-                text, _l = self.api.transcribe(audio, src)
+                if src != dst and len(audio) >= 2.0 * 16000:
+                    text, det = self.api.transcribe(audio, None)          # язык определяет сама модель: слышим ли лектора или чей-то комментарий
+                    if det == dst:
+                        self.api.log("Лекция: фраза на языке перевода — комментарий не лектора, пропущено")
+                        self.skipped = getattr(self, "skipped", 0) + 1
+                        self.api.ui(lambda: self.state.config(text="Пропускаю комментарий на языке перевода — записывается только лектор"))
+                        continue
+                    if det != src:                                         # другой язык или неуверенное определение: распознаём как речь лектора
+                        text, _l = self.api.transcribe(audio, src)
+                else:
+                    text, _l = self.api.transcribe(audio, src)
                 text = clean(text)
                 if not text:
                     continue

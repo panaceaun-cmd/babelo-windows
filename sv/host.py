@@ -73,6 +73,16 @@ def show_launcher():
         pass
 
 
+def quit_all():
+    """Полностью закрыть Super Translation (все 4 направления) через главную программу."""
+    try:
+        req = urllib.request.Request("http://127.0.0.1:%d/app/quit" % PORT, data=b"{}",
+                                     headers={"Content-Type": "application/json"})
+        urllib.request.urlopen(req, timeout=5).read()
+    except Exception:
+        pass
+
+
 def update_program():
     """Обновить Super Translation целиком (все 4 направления): проверка и установка в главной программе."""
     try:

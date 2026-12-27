@@ -70,7 +70,8 @@ def start_tray(app):
     try:
         import pystray
         menu = pystray.Menu(
-            pystray.MenuItem("Открыть Super Translation Panacea", lambda: app.ui(app.show_main), default=True),
+            pystray.MenuItem("Открыть Super Translation Panacea", lambda: app.ui(app.show_launcher_front), default=True),
+            pystray.MenuItem("Главное окно Video Translation", lambda: app.ui(app.show_main)),
             pystray.MenuItem("Меню Super Translation", lambda: app.ui(app.show_launcher)),
             pystray.MenuItem("Subtitle Voice — перевод субтитров", lambda: app.ui(app.open_subtitle_voice)),
             pystray.MenuItem("ScreenTranslator — перевод экрана (F8 / F9)", lambda: app.ui(app.open_screen)),

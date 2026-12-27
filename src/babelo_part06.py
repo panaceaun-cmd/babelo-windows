@@ -1950,7 +1950,7 @@ class App:
             transcribe=lambda audio, lang: HUB.transcribe(audio, lang),
             translate=lambda text, s, d: text if s == d else HUB.translate_plain(text, s, d),
             align=lambda text, s, d: HUB.translate_aligned(text, s, d), reverse=lambda w, s, d: HUB.reverse_word(w, s, d),
-            back=self.show_launcher, show_main=self.show_main)
+            back=self.show_launcher, show_main=self.show_main, quit=self.full_close)
 
     def open_talk(self):
         """Talking Translator: окно «говорите — переводится и озвучивается» на общей базе (распознавание, перевод, голоса)."""
@@ -1961,7 +1961,7 @@ class App:
             transcribe=lambda audio, lang: HUB.transcribe(audio, lang),
             translate=lambda text, s, d: text if s == d else HUB.translate_plain(text, s, d),
             align=lambda text, s, d: HUB.translate_aligned(text, s, d), reverse=lambda w, s, d: HUB.reverse_word(w, s, d),
-            back=self.show_launcher, show_main=self.show_main)
+            back=self.show_launcher, show_main=self.show_main, quit=self.full_close)
         talk.show(self.root, api)
 
     def launcher_video(self):
@@ -2027,8 +2027,7 @@ class App:
             if not HUB.translator_local():
                 need.append("• перевод NLLB (≈620 МБ)")
             mid = neural_id(CFG["target"])
-            if mid and not neural_ready(mid):
-                need.append("• нейроголос (≈60 МБ)")
+            voice_missing = bool(mid and not neural_ready(mid))        # голос (60 МБ) докачиваем тихо, фоном, без окна — окно только если не хватает больших моделей
             if need and not messagebox.askyesno("Офлайн-режим", "Офлайн-режим работает без интернета, но нужно скачать:\n%s\n\n%s\n\nСкачать "
                                                 "рекомендованные модели сейчас?" % ("\n".join(need), hw_text(r))):
                 return
@@ -2041,8 +2040,8 @@ class App:
             self.refresh_models_state()
             if need:
                 self.download(whisper=True)
-                self.ensure_voice_async()
-            self.set_status("Офлайн-режим включён." + (" Скачиваю модели — прогресс на полосе загрузки." if need else ""))
+            self.ensure_voice_async()
+            self.set_status("Офлайн-режим включён." + (" Скачиваю модели — прогресс на полосе загрузки." if need else (" Докачиваю голос (60 МБ) в фоне — пока говорит голос Windows." if voice_missing else "")))
         else:
             CFG["offline"] = False
             if CFG.get("engine") == "neural":
@@ -2651,6 +2650,8 @@ class App:
         return False
 
     def start_engine(self):
+        self.banner.on(HINT)
+        self.banner.status("⏳ Запускаю перевод: готовлю звук и модели — на слабом компьютере это может занять минуту")
         self.engine = Engine(self)
         self.engine.start()
         self.set_status("Перевод включён. F10 — показать/убрать окно, Esc — выключить, F10 два раза подряд — перезапуск программы.")
@@ -2824,7 +2825,7 @@ class App:
         top.pack(side="top", fill="x", padx=10, pady=6)
         self.status = tk.Label(top, text="Нажмите F10 и выберите направление (модели должны быть скачаны).", anchor="w", justify="left",
                                wraplength=520, font=("Segoe UI", 10, "bold"))
-        Btn(top, kind="navy", text="Полное закрытие программы", command=self.full_close).pack(side="right", padx=4)
+        Btn(top, kind="red", text="Полное закрытие программы", command=self.full_close).pack(side="right", padx=4)
         self.status.pack(side="left", fill="x", expand=True)
         top.bind("<Configure>", lambda e: self.status.config(wraplength=max(120, e.width - 260)))
         self.head_btns = tk.Frame(r)                               # главные кнопки — всегда на виду, не уходят в прокрутку
@@ -3001,8 +3002,7 @@ class App:
                 if not HUB.translator_local():
                     need.append("• перевод NLLB (≈620 МБ)")
                 mid = neural_id(CFG["target"])
-                if mid and not neural_ready(mid):
-                    need.append("• нейроголос (≈60 МБ)")
+                voice_missing = bool(mid and not neural_ready(mid))
                 if need and not messagebox.askyesno("Офлайн-режим", "Офлайн-режим работает без интернета, но нужно скачать:\n%s\n\n%s\n\nСкачать "
                                                     "рекомендованные модели сейчас?" % ("\n".join(need), hw_text(r))):
                     V.v_mode.set(MODES[0])
@@ -3019,9 +3019,9 @@ class App:
                 self.refresh_models_state()
                 if need:
                     self.download(whisper=True)
-                    self.ensure_voice_async()
+                self.ensure_voice_async()
                 upd_hint()
-                self.set_status("Офлайн-режим включён." + (" Скачиваю модели — прогресс на полосе загрузки." if need else ""))
+                self.set_status("Офлайн-режим включён." + (" Скачиваю модели — прогресс на полосе загрузки." if need else (" Докачиваю голос (60 МБ) в фоне — пока говорит голос Windows." if voice_missing else "")))
             else:
                 CFG["offline"] = False
                 if CFG["engine"] == "neural":

@@ -3159,6 +3159,14 @@ def back_to_menu():
     threading.Thread(target=work, daemon=True).start()
 
 
+def quit_everything():
+    """Asks the main program to close the whole Super Translation (all 4 programs)."""
+    with contextlib.suppress(Exception):
+        req = urllib.request.Request("http://127.0.0.1:47831/app/quit", data=b"{}",
+                                     headers={"Content-Type": "application/json"}, method="POST")
+        urllib.request.urlopen(req, timeout=3).read()
+
+
 def pick_ui_language(config):
     available = {code for code, _ in ui_languages()}
     installer, windows = installer_language(), windows_ui_language()
@@ -3839,6 +3847,7 @@ class App:
         self.live_btn.pack(side="left", padx=(0, 6))
         PillBtn(row, "📸 " + tr("menu_snap"), self.on_snapshot, "orange").pack(side="left", padx=(0, 6))
         PillBtn(row, "✖", self.hide_window if self.managed else self.quit, "red", width=4).pack(side="right")
+        PillBtn(row, "✖ Закрыть всё", self.close_everything, "red").pack(side="right", padx=(0, 6))
         self.gear_btn = PillBtn(row, "⚙", lambda: self.nb.select(1), "navy", width=4)       # шестерёнка — к остальным кнопкам
         self.gear_btn.pack(side="right", padx=(0, 6))
 
@@ -4102,6 +4111,13 @@ class App:
         self.win_state("closed")
         self.root.withdraw()
         back_to_menu()
+
+    def close_everything(self):
+        """Красная кнопка: полностью закрыть всю программу (все 4 направления)."""
+        if self.managed:
+            threading.Thread(target=quit_everything, daemon=True).start()
+        else:
+            self.quit()
 
     def hide_window(self):
         self.win_state("closed")                      # крестик: F10 главной программы снова открывает меню 4 программ

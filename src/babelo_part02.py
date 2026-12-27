@@ -1446,8 +1446,11 @@ class Banner:
         self.hint.config(text=text)
         self.status(self.stat_text)
 
+    WAIT_MARKS = ("⏳", "🔄", "Ищу", "Запускаю", "Загружаю", "Подготовка")
+
     def status(self, text):
         self.stat_text = text
+        self.stat_t0 = time.time()
         if not self.active or self.win is None:
             return
         if text:
@@ -1456,6 +1459,24 @@ class Banner:
         else:
             self.stat.pack_forget()
         self._place()
+        if not getattr(self, "_tick_on", False):
+            self._tick_on = True
+            self.win.after(1000, self._tick)
+
+    def _tick(self):
+        """Пока идёт долгий этап (модели, подгрузка, поиск), к строке состояния добавляется секундомер — чтобы было видно: программа работает, ждите."""
+        try:
+            if not self.active or self.win is None or not self.win.winfo_exists():
+                self._tick_on = False
+                return
+            t = self.stat_text
+            if t and t.startswith(self.WAIT_MARKS):
+                el = int(time.time() - getattr(self, "stat_t0", time.time()))
+                if el >= 3:
+                    self.stat.config(text="%s  ·  идёт %d с — программа работает, ничего не нажимайте" % (t, el))
+            self.win.after(1000, self._tick)
+        except Exception:
+            self._tick_on = False
 
     def hide(self):
         self.active = False

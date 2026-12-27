@@ -766,6 +766,11 @@ class App(ExtrasMixin, AreasMixin, ProfilesMixin):
     def close_all(self):
         if messagebox.askyesno(APP_TITLE, "Закрыть программу полностью?\nОзвучка прекратится и значок возле часов исчезнет. "
                                "Чтобы просто спрятать окно, используйте крестик или «Свернуть»."):
+            try:
+                from sv import host
+                host.quit_all()                                   # и главная программа с остальными направлениями
+            except Exception:
+                pass
             self.quit()
 
     def win_state(self, v):
