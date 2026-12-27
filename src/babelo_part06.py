@@ -1373,6 +1373,13 @@ class App:
         except Exception as e:
             log("значок окна: %s" % e)
         self.tray = start_tray(self)
+        self.progtray = None
+        try:
+            from sv.progtray import ProgTray
+            self.progtray = ProgTray(self, self.prog_alive, lambda k: self.ui(self.prog_open, k), log)
+            self._progtray_tick()
+        except Exception as e:
+            log("значки программ у часов: %s" % e)
         try:
             set_autostart(bool(CFG.get("autostart", True)))
         except Exception as e:
@@ -1862,6 +1869,36 @@ class App:
         if d == "screen":
             return self.screen_active() and self.win_state("st") != "closed"
         return False
+
+    def prog_alive(self, d):
+        """Нужен ли значок программы возле часов: она запущена и работает (не закрыта крестиком)."""
+        if d == "video":
+            return self.engine is not None or self.filesess is not None or self.starting
+        return self.dir_alive(d)
+
+    def prog_open(self, d):
+        """Щелчок по значку программы возле часов: меню именно этой программы."""
+        if d == "video":
+            self.menu.show()
+        elif d == "talk":
+            self.open_talk()
+        elif d == "subs":
+            self.open_subtitle_voice()
+        elif d == "screen":
+            self.open_screen()
+        else:
+            self.show_launcher_front()
+
+    def _progtray_tick(self):
+        try:
+            if self.progtray is not None:
+                threading.Thread(target=self.progtray.tick, daemon=True).start()     # создание значков не должно тормозить окно
+        except Exception:
+            pass
+        try:
+            self.root.after(2500, self._progtray_tick)
+        except Exception:
+            pass
 
     def talk_exists(self):
         try:
@@ -2751,6 +2788,11 @@ class App:
             save_settings()
             try:
                 self.tray.stop()
+            except Exception:
+                pass
+            try:
+                if self.progtray is not None:
+                    self.progtray.stop()
             except Exception:
                 pass
             self.root.destroy()
