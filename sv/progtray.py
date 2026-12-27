@@ -6,7 +6,6 @@ import threading
 PROGS = [
     ("video", "tray_vt.png", "Video Translation"),
     ("talk", "tray_tt.png", "Talking Translator"),
-    ("subs", "tray_sv.png", "Subtitle Voice"),
     ("screen", "tray_st.png", "ScreenTranslator"),
 ]
 
