@@ -17,7 +17,7 @@ if os.name != "nt":
     print("Video Translation работает только в Windows")
     sys.exit(1)
 
-APP_VERSION = "2026-12-25.04"
+APP_VERSION = "2026-12-27.01"
 
 
 def _overlay_bootstrap():

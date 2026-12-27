@@ -4,6 +4,9 @@
 
 Голос сравнивается по «отпечатку» (MFCC + высота голоса), который запоминается один раз: я нажимаю свой микрофон и говорю фразу,
 собеседник нажимает свой и говорит фразу. Только numpy, без дополнительных моделей."""
+import os
+import json
+import wave
 import threading
 import time
 import queue
@@ -121,6 +124,41 @@ class Duplex:
         self.speaking = False
         self.last_warn = 0.0
         self.t_busy = 0.0
+        self.dir = None
+        self.n = 0
+
+    def session_dir(self):
+        """Папка записи разговора: Документы\\Super Translation Panacea\\Conversations\\conv_ДАТА_ВРЕМЯ."""
+        if self.dir is None:
+            base = os.path.join(os.path.expanduser("~"), "Documents")
+            if not os.path.isdir(base):
+                base = os.path.expanduser("~")
+            self.dir = os.path.join(base, "Super Translation Panacea", "Conversations", "conv_" + time.strftime("%Y%m%d_%H%M%S"))
+            os.makedirs(self.dir, exist_ok=True)
+        return self.dir
+
+    def save_phrase(self, audio, side, src, dst, text, tr):
+        """Сохраняет оригинал речи (wav), текст оригинала и перевод (txt + jsonl)."""
+        try:
+            d = self.session_dir()
+            self.n += 1
+            who = "ya" if side == 0 else "sobesednik"
+            name = "%03d_%s_%s.wav" % (self.n, time.strftime("%H%M%S"), who)
+            pcm = (np.clip(np.asarray(audio, dtype=np.float32), -1, 1) * 32767).astype("<i2").tobytes()
+            with wave.open(os.path.join(d, name), "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(SR)
+                wf.writeframes(pcm)
+            stamp = time.strftime("%d.%m.%Y %H:%M:%S")
+            with open(os.path.join(d, "razgovor.txt"), "a", encoding="utf-8") as f:
+                f.write("[%s] %s (%s → %s)  аудио: %s\n  Оригинал: %s\n  Перевод:  %s\n\n" % (
+                    stamp, "Я" if side == 0 else "Собеседник", src, dst, name, text, tr))
+            with open(os.path.join(d, "razgovor.jsonl"), "a", encoding="utf-8") as f:
+                f.write(json.dumps({"time": stamp, "speaker": "me" if side == 0 else "partner", "src": src, "dst": dst,
+                                    "original": text, "translation": tr, "audio": name}, ensure_ascii=False) + "\n")
+        except Exception as e:
+            self.tw.api.log("Собеседник: не сохранилось: %s" % e)
 
     # --- запоминание голосов
     def enroll(self, side, audio16k):
@@ -137,6 +175,7 @@ class Duplex:
         if self.running:
             return
         self.running = True
+        self.dir, self.n = None, 0                                   # новый разговор — новая папка
         self.enrolling = False
         self.stop_evt.clear()
         threading.Thread(target=self._capture, daemon=True).start()
@@ -256,6 +295,7 @@ class Duplex:
         tr = tw.api.translate(text, src, dst)
         tw.set_result(text, tr, side)
         tw.add_hist(text, tr, src, dst)
+        self.save_phrase(audio, side, src, dst, text, tr)
         tw.say("Говорит: %s. Перевожу и озвучиваю…" % who)
         # отстаём от речи — просим говорить медленнее (на языке говорящего, в его ухо)
         slow = backlog >= 1 or late > max(10.0, 3.0 * dur)
@@ -367,6 +407,8 @@ def open_window(tw):
                     tw.say("Голос не записался: говорите дольше и громче")
                 else:
                     tw.say("Голос запомнен")
+                    if D.ready() and not D.running:
+                        tw.api.ui(toggle)                           # оба голоса записаны — слушаем сразу, без лишних нажатий
             except Exception as e:
                 tw.say("Ошибка: %s" % e)
             finally:
@@ -422,6 +464,14 @@ def open_window(tw):
     b = tw.btn(row, "■ Остановить", "orange", toggle, minw=190)
     b.config(textvariable=run_txt)
     b.pack(side="left")
+
+    def open_dir():
+        try:
+            d = D.dir or os.path.dirname(D.session_dir())
+            os.startfile(d)
+        except Exception as e:
+            tw.say("Папка не открылась: %s" % e)
+    tw.btn(row, "📂 Записи", "neutral", open_dir).pack(side="left", padx=10)
 
     def on_close():
         if D.running:
