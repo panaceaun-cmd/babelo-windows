@@ -1368,7 +1368,9 @@ class App:
         try:                                                                  # значок окна и автозапуск
             import io, base64
             png = io.BytesIO()
-            icon_image(64).save(png, "PNG")
+            from PIL import Image as _PI
+            from sv.launcher import _asset
+            _PI.open(_asset("tray_vt.png")).convert("RGBA").resize((64, 64), _PI.LANCZOS).save(png, "PNG")      # окно Video Translation — своя иконка
             self.root.iconphoto(True, tk.PhotoImage(data=base64.b64encode(png.getvalue())))
         except Exception as e:
             log("значок окна: %s" % e)

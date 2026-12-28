@@ -286,6 +286,12 @@ class Launcher:
         self.root, self.actions, self.on_hotkey = root, actions, on_hotkey
         self.win = tk.Toplevel(root)
         self.win.title("Super Translation Panacea")
+        try:                                                       # у меню 4 программ — значок Super Translation Panacea
+            from PIL import Image as _PI, ImageTk as _IT
+            self._ico = _IT.PhotoImage(_PI.open(_asset("stp_icon.png")).convert("RGBA").resize((64, 64)))
+            self.win.iconphoto(False, self._ico)
+        except Exception:
+            pass
         self.win.configure(bg=BG)
         try:
             self.win.attributes("-topmost", True)
