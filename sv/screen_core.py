@@ -347,16 +347,24 @@ def ocr_image(img, lang_tags):
             return out
 
         results = recognize(img, 1.0)
-        zoom = small_text_zoom([ln for _s, lns in results for ln in lns])
+        base_lines = [ln for _s, lns in results for ln in lns]
+        zoom = small_text_zoom(base_lines)
         if zoom > 1.0:        # small print: the recognizer reads it far better when the picture is enlarged
-            big = img.convert("RGB").resize((int(img.width * zoom), int(img.height * zoom)), Image.Resampling.LANCZOS)
-            big = enhance_for_ocr(big)
-            try:
-                again = recognize(big, zoom)
-                if sum(len(ln.text) for _s, lns in again for ln in lns) >= 0.95 * sum(len(ln.text) for _s, lns in results for ln in lns):
-                    results = again
-            except Exception:  # noqa: BLE001
-                pass
+            def extra_pass(zm, contrast):
+                big = img.convert("RGB").resize((int(img.width * zm), int(img.height * zm)), Image.Resampling.LANCZOS)
+                if contrast:
+                    from PIL import ImageOps
+                    big = ImageOps.autocontrast(big, cutoff=1)
+                return recognize(enhance_for_ocr(big), zm)
+            passes = [(zoom, False)]
+            tiny = small_text_zoom(base_lines, strict=True)
+            if tiny > zoom:                       # very small text: one more pass with a larger zoom and contrast
+                passes.append((tiny, True))
+            for zm, contrast in passes:
+                try:
+                    results = union_ocr(results, extra_pass(zm, contrast))
+                except Exception:  # noqa: BLE001
+                    pass
         return merge_ocr(results)
 
     with contextlib.suppress(Exception):
@@ -365,18 +373,45 @@ def ocr_image(img, lang_tags):
     return _ocr_pool.submit(work).result()
 
 
-SMALL_TEXT_PX = 15        # lines lower than this are read again from an enlarged picture
+SMALL_TEXT_PX = 20        # lines lower than this are read again from an enlarged picture
 
 
-def small_text_zoom(lines):
-    """How much to enlarge the picture so the typical line becomes about 18 px high (1.0 — leave as is)."""
+def small_text_zoom(lines, strict=False):
+    """How much to enlarge the picture so the SMALL lines become about 24 px high (1.0 — leave as is).
+    Looks at the smaller quarter of lines, not at the median: tiny captions next to big headings are enlarged too."""
     heights = sorted(ln.h for ln in lines if ln.text.strip())
     if len(heights) < 3:
         return 1.0
-    med = heights[len(heights) // 2]
-    if med >= SMALL_TEXT_PX:
+    low = heights[max(0, len(heights) // 4)]
+    if low >= SMALL_TEXT_PX:
         return 1.0
-    return max(1.5, min(3.0, round(18.0 / med * 2) / 2))
+    zoom = 24.0 / max(4.0, low)
+    if strict:
+        return max(1.5, min(4.0, round(zoom * 1.4 * 2) / 2))
+    return max(1.5, min(4.0, round(zoom * 2) / 2))
+
+
+def union_ocr(first, second):
+    """Combines two reading passes (per recognizer): keeps everything the first pass read and adds
+    lines the second pass found in places where the first found nothing; where both read the same
+    place, the fuller text wins."""
+    out = []
+    for (script, old), (_s2, new) in zip(first, second):
+        merged = list(old)
+        for ln in new:
+            if not ln.text.strip():
+                continue
+            hits = [i for i, o in enumerate(merged) if _overlap(ln, o) > 0.4]
+            if not hits:
+                merged.append(ln)
+                continue
+            old_len = sum(len(merged[i].text) for i in hits)
+            if len(ln.text) > 1.12 * old_len and sum(ch.isalpha() for ch in ln.text) >= 0.6 * len(ln.text):
+                for i in sorted(hits, reverse=True):
+                    merged.pop(i)
+                merged.append(ln)
+        out.append((script, merged))
+    return out
 
 
 def enhance_for_ocr(pic):
