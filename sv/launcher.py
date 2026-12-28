@@ -163,7 +163,8 @@ _PILL = {"navy": ((70, 95, 200), (18, 32, 110), "#ffffff", (10, 20, 75)), "green
          "red": ((255, 100, 95), (190, 20, 30), "#ffffff", (125, 10, 20)), "blue": ((70, 140, 255), (10, 70, 190), "#ffffff", (8, 45, 130)),
          "gold": ((255, 238, 110), (245, 180, 0), "#4a2a00", (170, 110, 0)),
          "purple": ((190, 120, 255), (95, 40, 190), "#ffffff", (65, 25, 130)),
-         "orange": ((255, 190, 90), (225, 105, 0), "#ffffff", (150, 70, 0))}
+         "orange": ((255, 190, 90), (225, 105, 0), "#ffffff", (150, 70, 0)),
+         "gray": ((190, 196, 206), (120, 126, 138), "#f2f3f6", (85, 90, 100))}
 _PILL_CACHE = {}
 
 
@@ -225,6 +226,8 @@ class PillBtn(tk.Canvas):
     def config(self, **kw):                                  # как у обычной кнопки: .config(text=...)
         if "text" in kw:
             self.set_text(kw.pop("text"))
+        if "state" in kw:
+            self.state(["disabled" if kw.pop("state") == "disabled" else "!disabled"])
         if kw:
             super().config(**kw)
 
@@ -243,7 +246,19 @@ class PillBtn(tk.Canvas):
         self._hover, self._press = hv, pr
         self._draw()
 
+    def state(self, st=None):                                # как ttk: .state(["disabled"]) / .state(["!disabled"])
+        if st:
+            for x in st:
+                if x == "disabled":
+                    self._off = True
+                elif x == "!disabled":
+                    self._off = False
+            self._draw()
+        return ("disabled",) if getattr(self, "_off", False) else ()
+
     def _up(self, e):
+        if getattr(self, "_off", False):
+            return
         was = self._press
         self._set(self._hover, False)
         if was and 0 <= e.x <= self.winfo_width() and 0 <= e.y <= self.winfo_height():
@@ -251,6 +266,8 @@ class PillBtn(tk.Canvas):
 
     def _draw(self):
         text, _, kind, w, h, f = self._a
+        if getattr(self, "_off", False):
+            kind = "gray"
         self.delete("all")
         try:
             self._img = pill_image(kind, w, h, self._hover, self._press)

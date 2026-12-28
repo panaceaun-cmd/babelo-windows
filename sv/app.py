@@ -42,6 +42,24 @@ ENGINE_TEXT = [
 TEST_PHRASE ="Проверка голоса. Так будут звучать субтитры в игре."
 
 
+
+def pb(parent, text, cmd, kind="navy", h=38, minw=110):
+    """Компактная закруглённая кнопка в общем стиле программ (вместо больших прямоугольных ttk-кнопок)."""
+    from sv.launcher import PillBtn
+    bg = "#1b1f2e"
+    try:
+        st = ttk.Style()
+        cls = parent.winfo_class()
+        try:
+            sty = parent.cget("style")
+        except Exception:
+            sty = ""
+        bg = st.lookup(sty or cls, "background") or st.lookup(cls, "background") or st.lookup("TFrame", "background") or bg
+    except Exception:
+        pass
+    return PillBtn(parent, text, cmd, kind, bg=bg, h=h, minw=minw)
+
+
 class App(ExtrasMixin, AreasMixin, ProfilesMixin):
     def __init__(self, cfg, minimized=False, autostart=False):
         self.cfg = cfg
@@ -284,7 +302,7 @@ class App(ExtrasMixin, AreasMixin, ProfilesMixin):
         ttk.Label(vf, textvariable=self.voice_status, wraplength=520, justify="left").pack(anchor="w", padx=10)
         dlrow = ttk.Frame(vf)
         dlrow.pack(fill="x", padx=10, pady=(4, 8))
-        self.dl_btn = ttk.Button(dlrow, text="⬇ Скачать голос", command=self.download_selected)
+        self.dl_btn = pb(dlrow, "⬇ Скачать голос", self.download_selected, "blue")
         self.dl_btn.pack(side="left")
         self.dl_bar = ttk.Progressbar(dlrow, maximum=100, length=220)
         self.dl_bar.pack(side="left", padx=10)
@@ -294,7 +312,7 @@ class App(ExtrasMixin, AreasMixin, ProfilesMixin):
         self.slider(sf, "Скорость речи", "speed_percent", -50, 100, "%", step=5)
         self.slider(sf, "Громкость", "volume_percent", 0, 100, "%", step=5)
 
-        ttk.Button(f, text="▶ Проверить голос", command=self.test_voice).pack(anchor="w", padx=8, pady=8)
+        pb(f, "▶ Проверить голос", self.test_voice, "green").pack(anchor="w", padx=8, pady=8)
 
     def build_ocr_tab(self, nb):
         f = ttk.Frame(nb)
@@ -308,11 +326,11 @@ class App(ExtrasMixin, AreasMixin, ProfilesMixin):
         self.check(sf, "Не читать имя говорящего в начале строки («Артур: …»)", "skip_speaker_name")
         self.check(sf, "Не повторять уже озвученные фразы", "dedupe")
         self.slider(sf, "Сколько фраз помнить", "dedupe_memory", 20, 1000, "", step=10)
-        ttk.Button(sf, text="🧹 Забыть озвученные фразы", command=self.forget_phrases).pack(anchor="w", padx=10, pady=(2, 8))
+        pb(sf, "🧹 Забыть озвученные фразы", self.forget_phrases, "navy").pack(anchor="w", padx=10, pady=(2, 8))
         ttk.Label(f, text="Если текст распознаётся с ошибками, подвигайте «Порог яркости»\n"
                           "(для белых субтитров обычно 150–210) и нажмите проверку.",
                   justify="left").pack(anchor="w", padx=12, pady=4)
-        ttk.Button(f, text="✔ Проверить распознавание", command=self.test_ocr).pack(anchor="w", padx=8, pady=8)
+        pb(f, "✔ Проверить распознавание", self.test_ocr, "green").pack(anchor="w", padx=8, pady=8)
 
     def build_look_frame(self, f):
         lf = ttk.LabelFrame(f, text="Оформление")
@@ -328,13 +346,12 @@ class App(ExtrasMixin, AreasMixin, ProfilesMixin):
         ttk.Checkbutton(lf, text="Тёмный режим", variable=self.dark_var).pack(anchor="w", padx=10, pady=4)
         row2 = ttk.Frame(lf)
         row2.pack(fill="x", padx=10, pady=(2, 4))
-        ttk.Button(row2, text="✔ Применить оформление", style="Green.TButton", command=self.apply_look).pack(side="left", padx=(0, 6))
-        ttk.Button(row2, text="↺ Оформление по умолчанию", style="Orange.TButton", command=self.reset_look).pack(side="left")
+        pb(row2, "✔ Применить оформление", self.apply_look, "green").pack(side="left", padx=(0, 6))
+        pb(row2, "↺ Оформление по умолчанию", self.reset_look, "orange").pack(side="left")
         ttk.Label(lf, justify="left", wraplength=540,
                   text="Для применения программа перезапустится (настройки сохраняются)."
                   ).pack(anchor="w", padx=10, pady=(2, 4))
-        ttk.Button(lf, text="⚠ Сбросить ВСЕ настройки по умолчанию", style="Red.TButton",
-                   command=self.reset_all).pack(anchor="w", padx=10, pady=(4, 10))
+        pb(lf, "⚠ Сбросить ВСЕ настройки по умолчанию", self.reset_all, "red").pack(anchor="w", padx=10, pady=(4, 10))
 
     def _restart_visible(self):
         self.reader.active.clear()
@@ -426,9 +443,9 @@ class App(ExtrasMixin, AreasMixin, ProfilesMixin):
 
         bf = ttk.Frame(f)
         bf.pack(fill="x", padx=8, pady=10)
-        ttk.Button(bf, text="📂 Папка с голосами", command=lambda: self.open_folder(VOICES_DIR)).pack(side="left")
-        ttk.Button(bf, text="📁 Папка настроек и журнала", command=lambda: self.open_folder(DATA_DIR)).pack(side="left", padx=8)
-        ttk.Button(bf, text="✖ Закрыть программу полностью", command=self.close_all).pack(side="right")
+        pb(bf, "📂 Папка с голосами", lambda: self.open_folder(VOICES_DIR), "navy").pack(side="left")
+        pb(bf, "📁 Папка настроек и журнала", lambda: self.open_folder(DATA_DIR), "navy").pack(side="left", padx=8)
+        pb(bf, "✖ Закрыть программу полностью", self.close_all, "red").pack(side="right")
 
     # ------------------------------------------------------------------ состояние
     def _overlay_from_thread(self, rect, text):
